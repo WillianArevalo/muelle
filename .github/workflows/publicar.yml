@@ -1,0 +1,58 @@
+name: Probar y publicar
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  # Solo cuando main trae un número de versión que todavía no se ha publicado.
+  publicar:
+    if: github.event_name == 'push'
+    needs: pruebas
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency: publicar
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: v
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "nueva=no" >> "$GITHUB_OUTPUT"; echo "La $v ya está publicada."; else echo "nueva=si" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.v.outputs.nueva == 'si'
+        run: npm ci
+      - if: steps.v.outputs.nueva == 'si'
+        run: npm run build -- --publish never
+      - if: steps.v.outputs.nueva == 'si'
+        env:
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          node scripts/publicar.js
+          mkdir -p paquete/Muelle && cp -r dist/win-unpacked paquete/Muelle/app
+          (cd paquete && /c/Windows/System32/tar.exe -a -c -f "../dist/publicar/Muelle-$V-windows.zip" Muelle)
+          cd dist/publicar
+          gh release create "v$V" "Muelle-$V-windows.zip" app.asar update.json --target "$GITHUB_SHA" --title "Muelle $V" --notes-file notas.md

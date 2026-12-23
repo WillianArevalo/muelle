@@ -209,4 +209,14 @@ function groupBox(g) {
 // ---------- actualización ----------
 let UPDATE = null;
 window.muelle.on('update', (u) => { UPDATE = u; drawList(); });
-const updateBtn = () => (UPDATE ? h('button.side-btn.fresh', { onclick: async () => { if (await confirmBox('Actualizar Muelle', [`Está lista la versión ${UPDATE.version}. Muelle se cierra, se actualiza y se vuelve a abrir sola. Tu configuración se conserva.`], [{ label: 'Actualizar ahora', value: 1, cls: '.pri' }])) call('install').catch(showError); } }, ic('download'), h('span.grow', 'Actualizar Muelle'), h('small', UPDATE.version)) : null);
+const updateBtn = () => (UPDATE ? h('button.side-btn.fresh', { disabled: !!UPDATE.busy, onclick: updateBox }, ic('download'), h('span.grow', UPDATE.busy ? 'Descargando…' : 'Actualizar Muelle'), h('small', UPDATE.version)) : null);
+function updateBox() {
+  const u = UPDATE, go = async () => {
+    closeDlg(); u.busy = true; drawList();
+    try { await call('install'); } catch (e) { showError(e); }
+    u.busy = false; drawList();
+  };
+  dialog(`Actualizar a la ${u.version}`, [u.title ? h('p', h('b', u.title)) : null, u.changes && u.changes.length ? h('ul.changes', u.changes.map((c) => h('li', c))) : null,
+    h('p.hint', u.manual ? 'Esta versión trae cambios internos y hay que bajarla completa: descomprime el ZIP y reemplaza la carpeta app. Tu configuración se conserva.' : 'Muelle la descarga, se cierra y se vuelve a abrir sola. Tu configuración se conserva.')],
+  [h('div.grow'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Ahora no'), h('button.btn.pri', { type: 'button', onclick: go }, u.manual ? 'Abrir la descarga' : 'Actualizar ahora')], true);
+}
