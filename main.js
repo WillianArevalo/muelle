@@ -242,12 +242,27 @@ async function checkSites(only) {
 }
 
 // ---------- actualización ----------
-let updating = false, ready2 = null;
+let updating = false, ready2 = null, remote = null, fetching = false; // ready2: ya está en esta PC; remote: publicada en GitHub
 function lookUpdate() {
   if (!app.isPackaged) return;
-  const u = U.find(process.execPath, app.getVersion());
-  if (u && (!ready2 || ready2.version !== u.version)) send('update', { version: u.version });
-  ready2 = u;
+  const old = upInfo();
+  ready2 = U.find(process.execPath, app.getVersion());
+  const u = upInfo();
+  if (u && (!old || old.version !== u.version)) send('update', u);
+}
+// La más nueva entre la que ya está en esta PC y la publicada.
+function upInfo() {
+  if (remote && !(ready2 && !U.newer(remote.version, ready2.version))) return { version: remote.version, title: remote.title, changes: remote.changes, manual: remote.manual };
+  if (!ready2) return null;
+  const same = remote && remote.version === ready2.version;
+  return { version: ready2.version, title: same ? remote.title : '', changes: same ? remote.changes : [], manual: false };
+}
+async function lookRemote() {
+  if (!app.isPackaged) return;
+  const old = upInfo();
+  remote = await U.check(app.getVersion(), process.versions.electron);
+  const u = upInfo();
+  if (u && (!old || old.version !== u.version)) { send('update', u); if (!win || !win.isVisible()) notify('Hay una versión nueva de Muelle', `${u.version}${u.title ? ': ' + u.title : ''}`); }
 }
 
 // Después de subir, avisa cómo terminó GitHub Actions.
@@ -355,9 +370,25 @@ const api = {
   newsSeen() { if (cfg.newsSeen !== app.getVersion()) { cfg.newsSeen = app.getVersion(); save(); } },
 
   // ---------- actualización ----------
-  update: () => { lookUpdate(); return ready2 && { version: ready2.version }; },
-  install() {
+  update: () => { lookUpdate(); return upInfo(); },
+  async checkUpdate() {
+    if (!app.isPackaged) throw new AppError('Esta copia es de desarrollo: se actualiza con git pull.');
+    try { await lookRemote(); } catch (e) { throw new AppError('No pude revisar si hay una versión nueva. Comprueba tu internet.', e.message); }
+    lookUpdate(); return upInfo();
+  },
+  async install() {
     lookUpdate();
+    const u = upInfo();
+    if (u && u.manual) { await shell.openExternal(U.REPO + '/releases/latest'); return 'web'; }
+    if (running.size) throw new AppError('Hay un despliegue en marcha. Espera a que termine.');
+    if (u && !(ready2 && ready2.version === u.version)) {
+      if (fetching) return false;
+      fetching = true;
+      try { await U.download(process.execPath, remote); }
+      catch (e) { throw new AppError('No pude bajar la versión nueva. Tu Muelle sigue igual; vuelve a intentarlo.', e.message); }
+      finally { fetching = false; }
+      lookUpdate();
+    }
     if (!ready2) throw new AppError('Ya tienes la versión más reciente.');
     if (running.size) throw new AppError('Hay un despliegue en marcha. Espera a que termine.');
     if (jobs.size && dialog.showMessageBoxSync(win, { type: 'question', message: 'Hay proyectos o comandos corriendo.', detail: 'Para actualizar hay que detenerlos. Muelle se vuelve a abrir sola.', buttons: ['Volver', 'Detener y actualizar'], cancelId: 0, defaultId: 1 }) === 0) return false;
@@ -719,6 +750,7 @@ app.whenReady().then(() => {
   win.webContents.once('did-finish-load', () => { keepAwake(); tick(); setInterval(() => { tick(); keepAwake(); }, 10000);
     const slow = (fn) => Promise.resolve().then(fn).catch((e) => { if (!(e instanceof AppError)) console.error(e); });
     lookUpdate(); setInterval(() => slow(lookUpdate), 60000);
+    const far = () => lookRemote().catch((e) => console.error('versión nueva:', e.message)); far(); setInterval(far, 30 * 60000);
     setTimeout(() => slow(watchAll), 20000); setInterval(() => slow(watchAll), 5 * 60000);
     setTimeout(() => slow(checkSites), 4000); setInterval(() => slow(checkSites), 10 * 60000); });
 });

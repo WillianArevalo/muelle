@@ -43,7 +43,17 @@ $env:MUELLE_DATA = "$env:TEMP\muelle-dev"; npm start
 1. Actualiza `main` y crea una rama por tarea: `feat/...`, `fix/...`.
 2. Haz commits pequeños y corre `npm test` antes de subir.
 3. Abre un pull request hacia `main`. La otra persona lo revisa y lo une.
-4. Solo se publica desde `main`. La versión de `package.json` la sube quien publica, no cada rama, para que no choquen.
+4. Unir un cambio a `main` no lo manda a nadie: solo se guarda. La versión de `package.json` la sube quien publica, no cada rama, para que no choquen.
+
+### Publicar una versión
+
+1. En una rama, sube `version` en `package.json` y `package-lock.json` (`npm version 1.4.0 --no-git-tag-version`) y revisa que `docs/novedades.json` empiece con esa versión.
+2. Abre el pull request y únelo. GitHub corre las pruebas, compila y publica la versión con su ZIP.
+3. En unos minutos, cada Muelle instalada muestra el botón **Actualizar**. Lo revisa al abrirse y cada 30 minutos.
+
+Lo que se publica llega a todas las PC que usan Muelle, y Muelle entra a servidores: revisen siempre el pull request de una versión.
+
+Si cambia la versión de Electron, la app lo detecta y pide bajar el ZIP completo.
 
 ## Novedades y página web
 
@@ -59,8 +69,6 @@ npm start        # abrirla en desarrollo
 npm test         # en Windows usa el bash de Git
 npm run build    # genera dist/win-unpacked
 ```
-
-Para publicar una versión: sube `version` en `package.json`, compila y copia `dist/win-unpacked/resources/app.asar` a `muelle/nueva/app.asar`, con el número en `muelle/nueva/version.txt`. Muelle lo detecta en un minuto y ofrece actualizarse.
 
 `main.js` acciones y configuración, `lib/git.js` Git, `lib/ssh.js` despliegue, `lib/actions.js` GitHub Actions, `lib/repair.js` informes y explicación de errores, `lib/opencode.js` OpenCode, `lib/workflow.js` corrige workflows y respaldo, `lib/server.js` errores, `.env`, versiones y sitios, `lib/review.js` revisión antes de subir, `lib/update.js` actualización, `lib/local.js` levantar proyectos y puertos, `lib/ai.js` mensajes con IA,
 `lib/detect.js` lee `.github/workflows` y los comandos de cada proyecto.

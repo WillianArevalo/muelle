@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.3.0", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "Actualizaciones desde GitHub",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Muelle busca en GitHub si hay una versión nueva, muestra qué trae y se actualiza con un botón, en la PC de cada persona."},
+      {"tipo": "nuevo", "texto": "Botón para buscar una versión nueva en Ajustes, Inicio."},
+      {"tipo": "mejora", "texto": "Al unir una versión nueva a main, GitHub la prueba, la compila y publica la descarga."}
+    ]
+  },
+  {
     "version": "1.2.0", "fecha": "2026-12-23", "por": "Will",
     "titulo": "Novedades y página web",
     "cambios": [

@@ -282,3 +282,19 @@ test('novedades: la versión actual está primero y bien escrita', () => {
   assert.equal(l[0].version, require('../package.json').version, 'agrega la versión nueva al inicio de docs/novedades.json');
   for (const v of l) { assert.match(v.fecha, /^\d{4}-\d\d-\d\d$/); assert.ok(v.por && v.titulo && v.cambios.length); for (const c of v.cambios) assert.ok(['nuevo', 'mejora', 'arreglo'].includes(c.tipo) && c.texto, JSON.stringify(c)); }
 });
+
+test('actualización desde GitHub: revisa, baja y verifica', async () => {
+  const U = require('../lib/update'), crypto = require('crypto'), exe = path.join(T, 'gu/app/Muelle.exe'), asar = Buffer.alloc(200000, 'm'), sha256 = crypto.createHash('sha256').update(asar).digest('hex');
+  let info = { version: '1.4.0', electron: '45.0.0', size: asar.length, sha256, titulo: 'T', cambios: ['uno'] }, body = asar, code = 200;
+  const s = require('http').createServer((q, r) => { if (q.url === '/latest/download/update.json') { r.writeHead(code); r.end(JSON.stringify(info)); } else if (q.url === '/download/v1.4.0/app.asar') r.end(body); else { r.writeHead(404); r.end(); } });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  Object.assign(process.env, { MUELLE_DATA: T, MUELLE_UPDATES: `http://127.0.0.1:${s.address().port}` });
+  try {
+    const u = await U.check('1.3.0', '45.0.0'); assert.deepEqual([u.version, u.manual, u.changes], ['1.4.0', false, ['uno']]);
+    assert.equal((await U.check('1.3.0', '44.0.0')).manual, true); assert.equal(await U.check('1.4.0', '45.0.0'), null);
+    code = 404; assert.equal(await U.check('1.3.0', '45.0.0'), null); code = 500; await assert.rejects(U.check('1.3.0', '45.0.0'), /500/); code = 200;
+    body = Buffer.alloc(200000, 'x'); await assert.rejects(U.download(exe, u), /incompleta o alterada/); assert.equal(U.find(exe, '1.3.0'), null);
+    body = asar; await U.download(exe, u); assert.equal(U.find(exe, '1.3.0').version, '1.4.0'); assert.ok(fs.readFileSync(path.join(T, 'gu/nueva/app.asar')).equals(asar));
+    info = { ...info, version: '../../x' }; await assert.rejects(U.check('1.3.0', '45.0.0'), /no es válido/);
+  } finally { s.close(); s.closeAllConnections(); delete process.env.MUELLE_DATA; delete process.env.MUELLE_UPDATES; }
+});
