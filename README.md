@@ -47,7 +47,7 @@ $env:MUELLE_DATA = "$env:TEMP\muelle-dev"; npm start
 
 ### Publicar una versión
 
-1. En una rama, sube `version` en `package.json` y `package-lock.json` (`npm version 1.4.0 --no-git-tag-version`) y revisa que `docs/novedades.json` empiece con esa versión.
+1. En una rama, sube `version` en `package.json` y `package-lock.json` (`npm version patch --no-git-tag-version`, o `minor` si trae una función nueva) y agrega esa versión al inicio de `docs/novedades.json`, con todo lo que se unió a `main` desde la anterior.
 2. Abre el pull request y únelo. GitHub corre las pruebas, compila y publica la versión con su ZIP.
 3. En unos minutos, cada Muelle instalada muestra el botón **Actualizar**. Lo revisa al abrirse y cada 30 minutos.
 
@@ -57,7 +57,7 @@ Si cambia la versión de Electron, la app lo detecta y pide bajar el ZIP complet
 
 ## Novedades y página web
 
-`docs/novedades.json` es la única lista de cambios: la muestran la app (Novedades) y la página web. En cada pull request agrega tu cambio a la versión que sigue, con `tipo` (`nuevo`, `mejora` o `arreglo`), `texto` y, si no eres quien firma la versión, `por` con tu nombre. La primera versión de la lista debe ser la de `package.json`; `npm test` lo revisa.
+`docs/novedades.json` es la única lista de cambios: la muestran la app (Novedades) y la página web. Se edita solo al publicar una versión, no en cada pull request: la primera de la lista debe ser la de `package.json`, y `npm test` lo revisa. Cada cambio lleva `tipo` (`nuevo`, `mejora` o `arreglo`), `texto` y, si lo hizo alguien distinto de quien firma la versión, `por` con su nombre.
 
 La web es la carpeta `docs`, sin compilación. Las capturas de `docs/img` usan proyectos inventados: no subas capturas con proyectos reales.
 
