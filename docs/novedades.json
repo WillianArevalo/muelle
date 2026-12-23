@@ -1,0 +1,54 @@
+[
+  {
+    "version": "1.2.0", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "Novedades y página web",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Página de Novedades en la app y en la web, con todo lo que cambia en cada versión."},
+      {"tipo": "nuevo", "texto": "Página web para conocer Muelle, descargarla o clonar el código."}
+    ]
+  },
+  {
+    "version": "1.1.1", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "Conexión con más servidores",
+    "cambios": [
+      {"tipo": "mejora", "texto": "Si una conexión falla por algo que Muelle no reconoce, muestra el motivo que dio SSH."},
+      {"tipo": "arreglo", "texto": "Los alias de SSH que entran directo a una carpeta (RemoteCommand) ya no impiden conectarse."}
+    ]
+  },
+  {
+    "version": "1.1.0", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "Servidores, OpenCode y respaldos",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Mandar un error a una sesión de OpenCode, como si lo hubieras escrito tú."},
+      {"tipo": "nuevo", "texto": "Elegir el modelo de Claude Code y el de OpenCode, y ver el gasto de IA del mes."},
+      {"tipo": "nuevo", "texto": "Pestaña Servidor: errores de Laravel, variables que faltan en el .env y versiones anteriores a las que puedes volver."},
+      {"tipo": "nuevo", "texto": "Respaldo de la base de datos antes de cada migración."},
+      {"tipo": "nuevo", "texto": "Aviso de los proyectos que llevan días sin desplegarse bien."},
+      {"tipo": "nuevo", "texto": "Estado de tus sitios: si responden, cuánto tardan y cuándo vence su certificado."},
+      {"tipo": "nuevo", "texto": "Grupos para levantar varios proyectos con un clic."},
+      {"tipo": "nuevo", "texto": "Dividir muchos cambios en varios commits con ayuda de la IA."},
+      {"tipo": "nuevo", "texto": "Revisión antes de subir: avisa si dejaste un dd(), un conflicto o una clave."},
+      {"tipo": "nuevo", "texto": "Corregir los workflows que salen en verde aunque un comando falle."},
+      {"tipo": "nuevo", "texto": "Muelle se actualiza con un botón."}
+    ]
+  },
+  {
+    "version": "1.0.0", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "La primera versión",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Commits y push de todos tus proyectos desde una ventana, con los cambios en árbol de carpetas."},
+      {"tipo": "nuevo", "texto": "Mensajes de commit escritos por la IA, o con una guía para elegir el tipo: feat, fix, refactor y los demás."},
+      {"tipo": "nuevo", "texto": "Desplegar por SSH con un botón: traer cambios, dependencias, migraciones y cachés."},
+      {"tipo": "nuevo", "texto": "Programar un despliegue para más tarde."},
+      {"tipo": "nuevo", "texto": "GitHub Actions: cada ejecución, el paso que falló y el error."},
+      {"tipo": "nuevo", "texto": "Preguntar a la IA por qué falló un despliegue y reponer la conexión con el servidor."},
+      {"tipo": "nuevo", "texto": "Panel con los commits de los últimos 30 días, lo que falta por subir y tus pendientes."},
+      {"tipo": "nuevo", "texto": "Resumen de tu trabajo escrito por la IA, listo para copiar."},
+      {"tipo": "nuevo", "texto": "Levantar proyectos de PHP, Python, Vite y Flutter, con puertos fijos y la lista de lo que está corriendo."},
+      {"tipo": "nuevo", "texto": "Botones para scrcpy, ngrok, SSH y los comandos que tú agregues."},
+      {"tipo": "nuevo", "texto": "Pasar cambios ya hechos a otra rama."},
+      {"tipo": "nuevo", "texto": "Fijar u ocultar proyectos, ponerles icono y color."},
+      {"tipo": "nuevo", "texto": "Elegir fuente, color y tono de gris, en claro u oscuro."}
+    ]
+  }
+]

@@ -1,0 +1,725 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Menu, nativeTheme, Notification, Tray, powerSaveBlocker } = require('electron');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const G = require('./lib/git');
+const D = require('./lib/detect');
+const S = require('./lib/ssh');
+const AI = require('./lib/ai');
+const GH = require('./lib/actions');
+const L = require('./lib/local');
+const R = require('./lib/repair');
+const W = require('./lib/workflow');
+const V = require('./lib/review');
+const SV = require('./lib/server');
+const OC = require('./lib/opencode');
+const U = require('./lib/update');
+const { run, kill } = require('./lib/run');
+const { AppError } = G;
+
+if (process.env.MUELLE_DATA) app.setPath('userData', process.env.MUELLE_DATA);
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let win, cfg, tray, leaving = false;
+const running = new Map(); // proyecto -> despliegue que se puede cancelar
+const jobs = new Map(); // 'proyecto|comando' -> { p, stopped }
+const ready = new Map(); // comandos ya preparados para levantar: 'proyecto|id' -> { label, cmd, env }
+
+// ---------- configuración ----------
+const cfgFile = () => path.join(app.getPath('userData'), 'config.json');
+function load() {
+  let c = {};
+  if (fs.existsSync(cfgFile())) {
+    try { c = JSON.parse(fs.readFileSync(cfgFile(), 'utf8')); }
+    catch { fs.copyFileSync(cfgFile(), cfgFile() + '.dañado'); }
+  }
+  cfg = { root: '', host: '', port: '', ai: {}, projects: {}, ...c };
+  if (!cfg.root) {
+    cfg.root = ['Documentos', 'Documents'].map((d) => path.join(os.homedir(), d, 'trabajo')).find((p) => fs.existsSync(p)) || '';
+  }
+  if (!cfg.ai.provider && AI.findClaude()) cfg.ai = { provider: 'claude-code' };
+  // Antes había un solo modelo; ahora cada IA recuerda el suyo.
+  if (!cfg.ai.models) cfg.ai.models = cfg.ai.model ? { [cfg.ai.provider]: cfg.ai.model } : {};
+  delete cfg.ai.model;
+}
+function save() {
+  fs.mkdirSync(path.dirname(cfgFile()), { recursive: true });
+  fs.writeFileSync(cfgFile() + '.tmp', JSON.stringify(cfg, null, 2));
+  fs.renameSync(cfgFile() + '.tmp', cfgFile());
+}
+function apiKey() {
+  if (!cfg.ai.key) return '';
+  try { return safeStorage.decryptString(Buffer.from(cfg.ai.key, 'base64')); } catch { return ''; }
+}
+// ---------- IA: gasto por mes ----------
+const month = () => new Date().toLocaleDateString('sv').slice(0, 7);
+function note(x) {
+  const all = (cfg.usage ||= {}), m = (all[month()] ||= {}), r = (m[`${x.provider}|${x.model}`] ||= { n: 0, in: 0, out: 0, usd: 0, tasks: {} });
+  r.n++; r.in += x.in; r.out += x.out; r.usd += x.usd; r.tasks[x.task] = (r.tasks[x.task] || 0) + 1;
+  for (const k of Object.keys(all).sort().slice(0, -6)) delete all[k];
+  save();
+}
+const brain = () => ({ ...cfg.ai, home: app.getPath('userData'), note });
+
+// La primera vez (o si mueves la carpeta) crea el acceso directo en el escritorio y en Inicio.
+function shortcuts() {
+  if (process.platform !== 'win32' || !app.isPackaged || process.env.MUELLE_DATA || cfg.shortcut === process.execPath) return;
+  const o = { target: process.execPath, cwd: path.dirname(process.execPath), description: 'Commits y despliegues', appUserModelId: 'tech.botblaze.muelle' };
+  try {
+    shell.writeShortcutLink(path.join(app.getPath('desktop'), 'Muelle.lnk'), o);
+    shell.writeShortcutLink(path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Muelle.lnk'), o);
+    cfg.shortcut = process.execPath; save();
+  } catch (e) { console.error(e); }
+}
+const publicCfg = () => ({ root: cfg.root, host: cfg.host, port: cfg.port, theme: cfg.theme || 'system', look: cfg.look || {}, autostart: autostart(), ai: { ...cfg.ai, key: undefined, hasKey: !!cfg.ai.key }, usage: (cfg.usage || {})[month()] || {}, hosts: S.hosts(), claude: !!AI.findClaude(), opencode: !!OC.exe(), version: app.getVersion() });
+
+const LOGIN = { args: ['--segundo-plano'] };
+const autostart = () => process.platform === 'win32' && app.isPackaged && app.getLoginItemSettings(LOGIN).openAtLogin;
+
+// ---------- iconos de los proyectos ----------
+let icons;
+const iconFile = () => path.join(app.getPath('userData'), 'iconos.json');
+function loadIcons() { if (!icons) try { icons = JSON.parse(fs.readFileSync(iconFile(), 'utf8')); } catch { icons = {}; } return icons; }
+const MIME = { png: 'image/png', svg: 'image/svg+xml', ico: 'image/x-icon', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif' };
+const dataUrl = (f) => `data:${MIME[path.extname(f).slice(1).toLowerCase()] || 'image/png'};base64,${fs.readFileSync(f).toString('base64')}`;
+
+let known = new Set();
+function dir(rel) {
+  if (!known.has(rel)) throw new AppError('Ese proyecto ya no está en tu carpeta de trabajo.');
+  return path.join(cfg.root, rel);
+}
+const proj = (rel) => (cfg.projects[rel] ||= {});
+const place = (rel) => (rel ? dir(rel) : cfg.root); // las herramientas sueltas corren en la carpeta de trabajo
+// Puertos reservados: uno por proyecto, sin repetir.
+const fixed = () => Object.entries(cfg.projects).filter(([, p]) => p.local && p.local.port).map(([rel, p]) => ({ rel, port: p.local.port })).sort((a, b) => a.port - b.port);
+const claimed = new Map(); // puertos recién entregados que todavía no aparecen ocupados
+let toolSet;
+function checkNumber(p) { if (!Number.isInteger(+p) || +p < 1024 || +p > 65535) throw new AppError('El puerto debe ser un número entre 1024 y 65535.'); return +p; }
+function checkPort(rel, p) { checkNumber(p); const o = fixed().find((x) => x.port === +p && x.rel !== rel); if (o) throw new AppError(`El ${p} ya es el puerto fijo de ${path.posix.basename(o.rel)}.`); }
+const envs = (rel) => (proj(rel).envs && proj(rel).envs.map(D.withBackup)) || D.detect(dir(rel)).map((e) => ({ ...e, host: cfg.host, port: cfg.port }));
+
+const commands = (rel) => [...D.commands(dir(rel)), ...(proj(rel).commands || [])];
+
+function cleanEnv(e, i) {
+  const t = (v, n = 300) => String(v ?? '').trim().slice(0, n);
+  return {
+    id: t(e.id, 40) || 'e' + Date.now().toString(36) + i, name: t(e.name, 40) || 'Servidor', production: !!e.production,
+    domain: t(e.domain), host: t(e.host), port: t(e.port, 5), path: t(e.path), branch: t(e.branch) || 'main',
+    steps: (e.steps || []).map((s) => ({ label: t(s.label, 60) || t(s.cmd, 40), cmd: t(s.cmd, 4000), on: !!s.on, ...(s.when && { when: t(s.when) }) })).filter((s) => s.cmd),
+    rev: 2, ...(e.last && { last: e.last }),
+  };
+}
+
+// ---------- acciones que puede pedir la ventana ----------
+const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch, data);
+
+let fontList;
+
+async function ship(rel, id, auto) {
+  if (running.has(rel)) throw new AppError('Este proyecto ya tiene algo en marcha.');
+  const list = envs(rel);
+  const env = list.find((e) => e.id === id);
+  if (!env) throw new AppError('Ese destino ya no existe.');
+  running.set(rel, null);
+  let error, res;
+  try {
+    res = await S.deploy(env, {
+      onSpawn: (p) => running.set(rel, p),
+      onStep: (i, state) => send('step', { rel, id, i, state }),
+      onLine: (l) => send('log', { rel, text: l + '\n' }),
+    });
+  } catch (e) { error = running.get(rel) === 'cancelado' ? new AppError('Despliegue cancelado. El paso que estaba corriendo puede terminar en el servidor.') : e; }
+  running.delete(rel);
+  if (!error || error.kind !== 'config') {
+    env.last = { at: Date.now(), ok: !error, commit: res && res.commit };
+    proj(rel).envs = list.map(cleanEnv);
+    proj(rel).ships = [{ at: env.last.at, ok: !error, commit: env.last.commit || '', env: env.name, domain: env.domain, auto: !!auto }, ...(proj(rel).ships || [])].slice(0, 30);
+    save();
+  }
+  if (error) throw error;
+  return res;
+}
+
+function record(rel, x) { proj(rel).ships = [{ at: Date.now(), commit: '', ...x }, ...(proj(rel).ships || [])].slice(0, 30); save(); }
+function show() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function notify(title, body, rel, tab) {
+  if (process.env.MUELLE_DATA || !Notification.isSupported()) return; // en pruebas no: Electron reescribe el acceso de Inicio al avisar
+  const n = new Notification({ title, body, icon: path.join(__dirname, 'ui', 'icon.png') });
+  n.on('click', () => { show(); if (rel) send('plan', { rel, state: 'open', tab }); });
+  n.show();
+}
+
+// ---------- despliegues programados ----------
+const LATE = 15 * 60000; // si la computadora estaba apagada, pasado este margen ya no se ejecuta
+const name = (rel) => path.posix.basename(rel);
+async function runPlan(x) {
+  const end = (ok, text) => { send('plan', { rel: x.rel, id: x.env, state: 'end', ok, text }); notify(ok ? `${name(x.rel)}: despliegue programado listo` : `${name(x.rel)}: el despliegue programado falló`, text, x.rel, 'ship'); };
+  send('plan', { rel: x.rel, id: x.env, state: 'start' });
+  try {
+    if (!known.has(x.rel)) api.projects();
+    const pushed = x.commit ? await G.pushCommit(dir(x.rel), x.commit, x.branch) : false;
+    if (x.env === 'github') { record(x.rel, { ok: true, commit: x.commit.slice(0, 7), env: x.name, domain: x.domain, auto: true, pushed: true }); end(true, 'Commit subido. GitHub Actions está desplegando.'); watchRun(x.rel, x.commit); return; }
+    if (pushed) watchRun(x.rel, x.commit);
+    let e;
+    try { const r = await ship(x.rel, x.env, true); end(true, `El servidor quedó en el commit ${r.commit}.`); } catch (err) { e = err; }
+    if (e) { if (e.kind === 'config') record(x.rel, { ok: false, env: x.name, domain: x.domain, auto: true }); end(false, e.message); }
+  } catch (e) {
+    if (known.has(x.rel)) record(x.rel, { ok: false, env: x.name, domain: x.domain, auto: true });
+    end(false, e instanceof AppError ? e.message : 'Algo falló dentro de Muelle.');
+    if (!(e instanceof AppError)) console.error(e);
+  }
+}
+function tick() {
+  const now = Date.now();
+  for (const x of [...(cfg.schedule || [])]) {
+    if (updating) return;
+    if (x.at > now) continue;
+    const late = now - x.at > LATE;
+    if (!late && running.has(x.rel)) continue; // espera a que termine lo que está en marcha
+    api.unschedule(x.id); // se quita antes de empezar: nunca se ejecuta dos veces
+    if (!late) { runPlan(x); continue; }
+    record(x.rel, { ok: false, missed: true, env: x.name, domain: x.domain, auto: true });
+    send('plan', { rel: x.rel, id: x.env, state: 'missed' });
+    notify(`${name(x.rel)}: no se hizo el despliegue programado`, 'A esa hora la computadora o Muelle estaban apagadas.', x.rel, 'ship');
+  }
+}
+// Mientras haya algo programado para hoy, Windows no se suspende solo.
+let blocker = null;
+function keepAwake() {
+  const need = (cfg.schedule || []).some((x) => x.at - Date.now() < 12 * 3600e3);
+  if (need && blocker === null) blocker = powerSaveBlocker.start('prevent-app-suspension');
+  if (!need && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
+}
+function toTray() {
+  if (tray) return;
+  tray = new Tray(path.join(__dirname, 'ui', 'icon.png'));
+  tray.setToolTip('Muelle');
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Abrir Muelle', click: show }, { label: 'Salir', click: () => { leaving = true; win.close(); } }]));
+  tray.on('click', show);
+}
+
+// ---------- avisos de cualquier despliegue ----------
+// Cada pocos minutos revisa GitHub y avisa de los fallos nuevos, aunque se hayan subido desde otra parte.
+async function watchAll() {
+  if (!cfg.root || updating) return;
+  if (!known.size) api.projects();
+  const todo = [...known].filter((rel) => !proj(rel).hidden && D.hasActions(dir(rel)));
+  for (const rel of todo) {
+    let l; try { l = await GH.runs(await G.webUrl(dir(rel)), 30); } catch (e) { if (/^gh-(login|missing)$/.test(e.kind)) return; continue; }
+    send('runs', { rel, list: l });
+    const p = proj(rel), top = Math.max(0, ...l.map((r) => r.end)), from = p.seen;
+    const news = from ? l.filter((r) => r.state === 'fail' && r.end > from && !watching.has(rel + r.sha)) : [];
+    if (top && top !== from) { p.seen = Math.max(top, from || 0); save(); }
+    if (news.length) notify(`${name(rel)}: GitHub Actions falló`, news[0].title, rel, 'actions');
+  }
+}
+
+// ---------- sitios ----------
+const health = new Map(), DOWN = new Map();
+let checking = false;
+const sitesOf = (rel) => [...new Set([...(proj(rel).envs || []).map((e) => e.domain), ...D.domains(dir(rel))])].filter((d) => /^[\w-]+(\.[\w-]+)+$/.test(d || ''));
+async function checkSites(only) {
+  if (checking && !only) return;
+  if (!only) checking = true;
+  try {
+    if (!known.size) api.projects();
+    const q = (only ? [only] : [...known].filter((rel) => !proj(rel).hidden)).flatMap((rel) => sitesOf(rel).map((d) => [rel, d]));
+    const seen = new Set();
+    await Promise.all(Array.from({ length: 5 }, async () => {
+      for (let x; (x = q.shift());) {
+        const [rel, d] = x; if (seen.has(rel + d)) continue; seen.add(rel + d);
+        let s = await SV.site(d);
+        if (!s.up) { await new Promise((ok) => setTimeout(ok, 3000)); s = await SV.site(d); } // un tropiezo suelto no cuenta
+        health.set(d, { ...s, rel });
+        if (!s.up && s.why !== 'El dominio no existe' && !DOWN.has(d)) { if (DOWN.has('listo')) notify(`${d} no está respondiendo`, s.why, rel, 'server'); DOWN.set(d, 1); }
+        if (s.up && DOWN.delete(d)) notify(`${d} volvió a responder`, `Tardó ${(s.ms / 1000).toFixed(1)} s.`, rel, 'server');
+      }
+    }));
+    if (!only) DOWN.set('listo', 1); // la primera vuelta solo toma nota: lo que ya estaba caído se ve en el panel
+  } finally { if (!only) checking = false; }
+  send('sites', [...health.values()]);
+}
+
+// ---------- actualización ----------
+let updating = false, ready2 = null;
+function lookUpdate() {
+  if (!app.isPackaged) return;
+  const u = U.find(process.execPath, app.getVersion());
+  if (u && (!ready2 || ready2.version !== u.version)) send('update', { version: u.version });
+  ready2 = u;
+}
+
+// Después de subir, avisa cómo terminó GitHub Actions.
+const watching = new Set();
+async function watchRun(rel, sha) {
+  const d = dir(rel);
+  if (!D.hasActions(d)) return;
+  sha ||= (await G.git(d, ['rev-parse', 'HEAD'])).out.trim();
+  if (watching.has(rel + sha)) return;
+  watching.add(rel + sha);
+  try {
+    const web = await G.webUrl(d), t0 = Date.now();
+    while (Date.now() - t0 < 25 * 60000) {
+      const l = (await GH.runs(web, 15)).filter((r) => r.sha === sha);
+      send('runs', { rel });
+      if (!l.length && Date.now() - t0 > 120000) return;
+      if (l.length && l.every((r) => !['run', 'wait'].includes(r.state))) {
+        const bad = l.find((r) => r.state === 'fail');
+        notify(`${name(rel)}: ${bad ? 'GitHub Actions falló' : 'GitHub Actions terminó bien'}`, (bad || l[0]).title, rel, 'actions');
+        return;
+      }
+      await new Promise((ok) => setTimeout(ok, 15000));
+    }
+  } catch (e) { if (!(e instanceof AppError)) console.error(e); } finally { watching.delete(rel + sha); }
+}
+
+const api = {
+  config: () => publicCfg(),
+
+  saveConfig(c) {
+    cfg.host = String(c.host || '').trim(); cfg.port = String(c.port || '').trim();
+    const same = cfg.ai.provider === c.ai.provider && cfg.ai.baseUrl === c.ai.baseUrl;
+    const old = same ? cfg.ai.key : undefined; // una clave nunca se reutiliza con otro proveedor
+    const models = {}; for (const k of ['claude-code', 'opencode', 'anthropic', 'compatible']) { const v = String((c.ai.models || {})[k] || '').trim().slice(0, 120); if (v) models[k] = v; }
+    cfg.ai = { provider: c.ai.provider || '', models, fix: String(c.ai.fix || '').trim().slice(0, 120), baseUrl: String(c.ai.baseUrl || '').trim() };
+    if (c.ai.key) {
+      if (!safeStorage.isEncryptionAvailable()) throw new AppError('Windows no me deja cifrar la clave, así que no la guardé.');
+      cfg.ai.key = safeStorage.encryptString(c.ai.key.trim()).toString('base64');
+    } else if (old) cfg.ai.key = old;
+    save();
+    return publicCfg();
+  },
+
+  setTheme(t) { cfg.theme = ['light', 'dark'].includes(t) ? t : 'system'; nativeTheme.themeSource = cfg.theme; save(); },
+
+  models: (ai) => AI.models(ai, ai.key || (ai.provider === cfg.ai.provider && ai.baseUrl === (cfg.ai.baseUrl || '') ? apiKey() : '')),
+
+  // ---------- OpenCode ----------
+  ocModels: () => OC.models(),
+  ocSessions: (rel) => OC.sessions(dir(rel)),
+  async ocSend(rel, x) { const r = await OC.send(dir(rel), x); return r; },
+  ocOpen() { const f = OC.desktop(); if (!f) throw new AppError('No encuentro la app de escritorio de OpenCode.'); const p = spawn(f, [], { detached: true, stdio: 'ignore' }); p.on('error', console.error); p.unref(); },
+
+  // ---------- errores ----------
+  problem: (rel, q) => R.report(dir(rel), q, envs(rel).find((e) => e.id === q.env)),
+  explain: (rel, q) => R.explain(dir(rel), q, envs(rel).find((e) => e.id === q.env), brain(), apiKey()),
+
+  // ---------- commits ordenados y revisión ----------
+  split: (rel, files) => AI.split(dir(rel), files, brain(), apiKey()),
+  async review(rel, files) { const d = dir(rel); let t = ''; if (files) { for (const f of files.slice(0, 300)) if (!f.sensitive && !f.huge && f.kind !== 'del') t += await G.diff(d, f) + '\n'; } else t = await G.unpushed(d); return V.scan(t); },
+  reviewAi: (rel, files) => AI.review(dir(rel), files, brain(), apiKey()),
+
+  // ---------- servidor ----------
+  async server(rel, id) {
+    const env = envs(rel).find((e) => e.id === id);
+    if (!env) throw new AppError('Ese destino ya no existe.');
+    const r = await SV.inspect(env);
+    return { ...r, env: SV.compare(dir(rel), r.vars), vars: undefined };
+  },
+  async back(rel, id, hash) {
+    if (running.has(rel)) throw new AppError('Este proyecto ya tiene algo en marcha.');
+    const env = envs(rel).find((e) => e.id === id);
+    if (!env) throw new AppError('Ese destino ya no existe.');
+    running.set(rel, null);
+    const extra = { env: env.name, domain: env.domain, back: true };
+    try { const r = await SV.back(env, hash, { onSpawn: (p) => running.set(rel, p), onStep: () => {}, onLine: (l) => send('log', { rel, text: l + '\n' }) }); record(rel, { ok: true, commit: r.commit, ...extra }); return r; }
+    catch (e) { if (e.kind !== 'config') record(rel, { ok: false, ...extra }); throw e; } finally { running.delete(rel); }
+  },
+  sites: () => [...health.values()],
+  checkSites: (rel) => { if (rel) dir(rel); return checkSites(rel); },
+  fixFlow: (rel, file, what) => W.fix(dir(rel), file, { stop: !!what.stop, backup: !!what.backup }),
+
+  // ---------- grupos para levantar ----------
+  groups() {
+    if (!cfg.groups) {
+      cfg.groups = []; save();
+    }
+    return cfg.groups;
+  },
+  saveGroup(g) {
+    const n = String(g.name || '').trim().slice(0, 40), rels = [...new Set(g.rels)].filter((r) => known.has(r)).slice(0, 12), l = api.groups();
+    if (!n) throw new AppError('Ponle un nombre al grupo.');
+    if (!rels.length) throw new AppError('Elige al menos un proyecto.');
+    const old = l.find((x) => x.id === g.id);
+    if (old) Object.assign(old, { name: n, rels }); else l.push({ id: 'g' + Date.now().toString(36), name: n, rels });
+    save(); return l;
+  },
+  removeGroup(id) { cfg.groups = api.groups().filter((g) => g.id !== id); save(); return cfg.groups; },
+
+  // ---------- novedades ----------
+  news() {
+    const list = JSON.parse(fs.readFileSync(path.join(__dirname, 'docs', 'novedades.json'), 'utf8')), fresh = cfg.newsSeen !== app.getVersion();
+    return { list, fresh };
+  },
+  newsSeen() { if (cfg.newsSeen !== app.getVersion()) { cfg.newsSeen = app.getVersion(); save(); } },
+
+  // ---------- actualización ----------
+  update: () => { lookUpdate(); return ready2 && { version: ready2.version }; },
+  install() {
+    lookUpdate();
+    if (!ready2) throw new AppError('Ya tienes la versión más reciente.');
+    if (running.size) throw new AppError('Hay un despliegue en marcha. Espera a que termine.');
+    if (jobs.size && dialog.showMessageBoxSync(win, { type: 'question', message: 'Hay proyectos o comandos corriendo.', detail: 'Para actualizar hay que detenerlos. Muelle se vuelve a abrir sola.', buttons: ['Volver', 'Detener y actualizar'], cancelId: 0, defaultId: 1 }) === 0) return false;
+    updating = true;
+    for (const j of jobs.values()) if (j.p && j.p.pid) { j.stopped = true; kill(j.p); }
+    U.install(process.execPath, ready2);
+    setTimeout(() => app.exit(0), 1200);
+    return true;
+  },
+
+  async chooseRoot() {
+    const r = await dialog.showOpenDialog(win, { title: 'Carpeta con tus proyectos', defaultPath: cfg.root || os.homedir(), properties: ['openDirectory'] });
+    if (!r.canceled) { cfg.root = r.filePaths[0]; save(); }
+    return publicCfg();
+  },
+
+  projects() {
+    if (!cfg.root) return [];
+    const list = G.scan(cfg.root);
+    known = new Set(list);
+    return list.map((rel) => {
+      const p = proj(rel);
+      return { rel, name: path.posix.basename(rel), group: path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel), color: p.color ?? null, pinned: !!p.pinned, hidden: !!p.hidden, tasks: p.tasks || [], ships: p.ships || [], icon: loadIcons()[rel] || '' };
+    });
+  },
+
+  // Preferencias de un proyecto: fijado, oculto, color y pendientes.
+  setProject(rel, c) {
+    dir(rel);
+    const p = proj(rel);
+    if ('pinned' in c) p.pinned = !!c.pinned;
+    if ('hidden' in c) { p.hidden = !!c.hidden; if (p.hidden) p.pinned = false; }
+    if ('color' in c) p.color = Math.min(7, Math.max(0, c.color | 0));
+    if ('tasks' in c) p.tasks = c.tasks.slice(0, 300).map((t) => ({ id: String(t.id), text: String(t.text).slice(0, 500), done: !!t.done }));
+    save();
+  },
+
+  async brief(rel) {
+    const d = dir(rel);
+    const [s, commits, last] = await Promise.all([G.status(d, false), G.activity(d, 90), G.lastAt(d)]);
+    return { branch: s.branch, upstream: s.upstream, ahead: s.ahead, behind: s.behind, changes: s.files.length, conflict: s.conflict, commits, last, actions: D.hasActions(d), flows: W.audit(d).filter((x) => !x.stop).length };
+  },
+  lastAt: (rel) => G.lastAt(dir(rel)),
+
+  async open(rel) {
+    const d = dir(rel);
+    const [status, branches, log, tracksBuild, activity, web, apart] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d)]);
+    return { apart, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), auto: D.autoDeploys(d), commands: commands(rel) };
+  },
+  show: (rel, hash) => G.show(dir(rel), hash),
+  report: (groups, period) => AI.report(groups, period, brain(), apiKey()),
+
+  fetch: async (rel) => (await G.fetch(dir(rel))).code === 0,
+  diff: (rel, f) => G.diff(dir(rel), f),
+  message: (rel, files, type, scope) => AI.message(dir(rel), files, brain(), apiKey(), type, scope),
+  commit: (rel, files, msg) => G.commit(dir(rel), files, msg),
+  async push(rel) { await G.push(dir(rel)); watchRun(rel); },
+  pull: (rel) => G.pull(dir(rel)),
+  abortMerge: (rel) => G.abortMerge(dir(rel)),
+  switchTo: (rel, b, create) => G.switchTo(dir(rel), b, create),
+  moveChanges: (rel, files, name, create) => G.moveChanges(dir(rel), files, name, create),
+  recover: (rel, hash) => G.recover(dir(rel), hash),
+  undo: (rel) => G.undo(dir(rel)),
+
+  // Ejecuta un comando del proyecto y espera a que termine. La salida llega por el canal "job".
+  async runJob(rel, id) {
+    const key = rel + '|' + id, c = ready.get(key) || (rel ? commands(rel) : []).find((x) => x.id === id);
+    if (!c) throw new AppError('Ese comando ya no existe.');
+    if (jobs.has(key)) throw new AppError('Ese comando ya está corriendo.');
+    const cwd = place(rel), job = { p: null, stopped: false };
+    jobs.set(key, job);
+    let tail = '';
+    const r = await run(c.cmd, [], {
+      cwd, shell: true, input: null, max: 1e5, timeout: c.long ? 0 : 30 * 60000, env: { NO_COLOR: '1', FORCE_COLOR: '0', PYTHONUNBUFFERED: '1', PYTHONUTF8: '1' },
+      onSpawn: (p) => { job.p = p; },
+      onData: (t) => { tail = (tail + t).slice(-6000); send('job', { rel, id, text: t }); },
+    });
+    jobs.delete(key);
+    if (job.stopped) return { stopped: true };
+    if (r.code !== 0) throw new AppError(/^(npm|pnpm|yarn) run/.test(c.cmd) && !fs.existsSync(path.join(cwd, 'node_modules')) ? 'Faltan las dependencias de JavaScript de este proyecto.' : `"${c.label}" terminó con error.`, tail || r.err, 'job');
+    return { ok: true };
+  },
+  jobInput(rel, id, text) { const j = jobs.get(rel + '|' + id); if (j && j.p) j.p.stdin.write(String(text).slice(0, 2000)); },
+
+  // ---------- levantar en esta computadora ----------
+  // Todo lo que está escuchando y, si se reconoce, de qué proyecto es.
+  async ports() {
+    if (!known.size) api.projects();
+    const l = await L.scan(cfg.root, known);
+    if (!l) return null;
+    const own = new Map([...jobs].filter(([, j]) => j.p).map(([k, j]) => [j.p.pid, k]));
+    return l.map(({ pids, top, ...x }) => { const pid = pids.find((n) => own.has(n)), k = pid && own.get(pid); return { ...x, job: k || '', ...(k && { from: 'Muelle', rel: k.split('|')[0] || x.rel }) }; });
+  },
+  recipe(rel) {
+    const r = L.recipe(dir(rel)), v = proj(rel).local || {};
+    const parts = r.parts.map((p) => { const m = (v.parts || []).find((x) => x.id === p.id); return { ...p, base: p.cmd, ...(m && { on: m.on, cmd: m.cmd || p.cmd }) }; });
+    return { ...r, saved: !!v.done, parts: [...parts, ...(v.parts || []).filter((x) => x.own)], port: v.port || null, term: !!v.term, device: v.device || '', vals: v.vals || {} };
+  },
+  fixedPorts: () => fixed(),
+  setPort(rel, port) {
+    dir(rel);
+    if (port) checkPort(rel, port);
+    (proj(rel).local ||= {}).port = port ? +port : null;
+    if (!proj(rel).local.parts) proj(rel).local.parts = [];
+    save(); return fixed();
+  },
+  saveLocal(rel, c) {
+    dir(rel);
+    if (c.port) checkPort(rel, c.port);
+    const base = L.recipe(dir(rel)).parts, one = (t) => String(t || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 1000);
+    const parts = c.parts.slice(0, 20).map((p) => { const b = base.find((x) => x.id === p.id), cmd = one(p.cmd); return b ? { id: b.id, on: !!p.on, ...(cmd && cmd !== b.cmd && { cmd }) } : { id: /^x\w+$/.test(p.id) ? p.id : 'x' + Date.now().toString(36), own: true, on: !!p.on, label: one(p.label).slice(0, 40) || cmd.slice(0, 24), cmd }; }).filter((p) => !p.own || p.cmd);
+    const vals = {};
+    for (const [k, v] of Object.entries(c.vals || {})) { if (!/^\w+$/.test(k)) continue; if (/["&|<>^%\r\n]/.test(v)) throw new AppError(`El valor de ${k} no puede llevar comillas ni los símbolos & | < > ^ %.`); if (String(v).trim()) vals[k] = String(v).trim().slice(0, 300); }
+    proj(rel).local = { done: true, port: c.port ? +c.port : null, term: !!c.term, device: one(c.device), vals, parts };
+    save();
+  },
+  // Deja listos los comandos con su puerto. Si el puerto está ocupado no hace nada y dice por quién.
+  async prepareLocal(rel, { port, device, prep } = {}) {
+    const r = api.recipe(rel), on = r.parts.filter((p) => p.on), d = dir(rel);
+    if (!on.length) throw new AppError('Elige al menos una parte para levantar.');
+    if (on.some((p) => jobs.has(`${rel}|local:${p.id}`))) throw new AppError('Este proyecto ya está levantado desde Muelle.');
+    let use = null;
+    if (on.some((p) => p.cmd.includes('{puerto}'))) {
+      const l = await L.listening();
+      if (!l) throw new AppError('No pude revisar qué puertos están ocupados.');
+      const used = new Set(l.map((x) => x.port)), res = new Set(fixed().filter((x) => x.rel !== rel).map((x) => x.port));
+      for (const [k, x] of claimed) if (k !== rel) used.add(x);
+      use = +port || r.port || L.freePort(used, res);
+      if (used.has(use)) { const who = ((await api.ports()) || []).find((x) => x.port === use); return { busy: { port: use, free: L.freePort(used, res), who: who || null } }; }
+      claimed.set(rel, use); setTimeout(() => { if (claimed.get(rel) === use) claimed.delete(rel); }, 15000);
+    }
+    let dev = device || r.device;
+    if (r.phone) {
+      if (!dev) throw new AppError('Elige en qué dispositivo abrir la app.');
+      if (dev.startsWith('avd:')) { dev = await L.bootAvd(dev.slice(4)); if (!dev) throw new AppError('El emulador no terminó de encender. Vuelve a intentarlo.'); }
+      if (!/^[\w.:-]+$/.test(dev)) throw new AppError('Ese dispositivo no es válido.');
+    }
+    const defs = r.phone ? Object.entries(r.vals).map(([k, v]) => ` "--dart-define=${k}=${v}"`).join('') : '';
+    // Si la app apunta a esta PC, el celular necesita un puente para llegar a ese puerto.
+    const bridge = [...new Set(Object.values(r.vals).map((v) => (v.match(/^https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)/) || [])[1]).filter(Boolean))];
+    if (r.phone && !['windows', 'chrome', 'edge'].includes(dev)) for (const p of bridge) await L.adb(['-s', dev, 'reverse', `tcp:${p}`, `tcp:${p}`]);
+    const fill = (c) => c.replaceAll('{puerto}', use).replaceAll('{dispositivo}', dev);
+    for (const p of on) ready.set(`${rel}|local:${p.id}`, { label: p.label, cmd: fill(p.cmd) + (p.id === 'app' ? defs : ''), long: true });
+    if (prep && r.prep.length) ready.set(`${rel}|local:prep`, { label: 'Instalar dependencias', cmd: r.prep.map((p) => p.cmd).join(' && ') });
+    return { port: use, prep: !!(prep && r.prep.length), term: r.term, parts: on.map((p) => ({ id: 'local:' + p.id, label: p.label })) };
+  },
+  // Detiene un servidor de un proyecto aunque se haya levantado desde otra terminal.
+  async stopPort(port, pid) {
+    L.forget();
+    const x = ((await L.scan(cfg.root, known)) || []).find((y) => y.port === port && y.pid === pid);
+    if (!x) return;
+    if (!x.top || (!x.rel && !x.folder)) throw new AppError('Ese puerto no es de uno de tus proyectos, así que no lo detengo.');
+    const r = await run('taskkill', ['/pid', String(x.top), '/T', '/F'], { timeout: 15000 });
+    if (r.code !== 0 && ((await L.listening()) || []).some((y) => y.port === port && y.pid === pid)) throw new AppError('Windows no dejó detener ese servidor.', r.err);
+  },
+  freeCommand(rel, cmd) {
+    place(rel);
+    cmd = String(cmd || '').trim();
+    if (!cmd || /[\r\n]/.test(cmd)) throw new AppError('Escribe el comando en una sola línea.');
+    const id = 'libre:' + Date.now().toString(36);
+    ready.set(`${rel}|${id}`, { label: cmd.slice(0, 60), cmd, long: true });
+    return id;
+  },
+
+  // ---------- herramientas ----------
+  async tools() {
+    if (!toolSet) { const where = async (x) => (await run(process.platform === 'win32' ? 'where' : 'which', [x], { timeout: 8000 })).code === 0; const [scrcpy, ngrok, adb] = await Promise.all(['scrcpy', 'ngrok', 'adb'].map(where)); toolSet = { scrcpy, ngrok, adb }; }
+    return { ...toolSet, own: cfg.tools || [] };
+  },
+  devices: () => L.devices(),
+  async adbConnect(addr) {
+    if (!/^[\w.-]+:\d{2,5}$/.test(addr)) throw new AppError('Escribe la IP y el puerto que muestra el celular, por ejemplo 192.168.1.56:37607.');
+    const r = await L.adb(['connect', addr]), t = (r.out + r.err).trim();
+    if (!/connected to/i.test(t) || /cannot|failed|unable/i.test(t)) throw new AppError('No pude conectar con el celular. Revisa que la depuración inalámbrica esté activada y que el puerto sea el actual.', t);
+  },
+  prepareTool(kind, arg) {
+    let id, label, cmd, rel = '';
+    if (kind === 'scrcpy') { if (!/^[\w.:-]+$/.test(arg)) throw new AppError('Ese celular no es válido.'); id = 'scrcpy:' + arg; label = 'Pantalla del celular'; cmd = `scrcpy -s ${arg}`; }
+    else if (kind === 'ngrok') { const p = checkNumber(arg); id = 'ngrok:' + p; label = `ngrok del ${p}`; cmd = `ngrok http ${p} --log=stdout --log-format=logfmt`; }
+    else { const t = (cfg.tools || []).find((x) => x.id === arg); if (!t) throw new AppError('Ese botón ya no existe.'); rel = t.rel && known.has(t.rel) ? t.rel : ''; id = 'tool:' + t.id; ({ label, cmd } = t); }
+    ready.set(`${rel}|${id}`, { label, cmd, long: true });
+    return { rel, id, label };
+  },
+  addTool(label, cmd, rel) {
+    cmd = String(cmd || '').trim().slice(0, 1000);
+    if (!cmd || /[\r\n]/.test(cmd)) throw new AppError('Escribe el comando en una sola línea.');
+    if (rel) dir(rel);
+    (cfg.tools ||= []).push({ id: 't' + Date.now().toString(36), label: String(label || '').trim().slice(0, 40) || cmd.slice(0, 30), cmd, rel: rel || '' });
+    save(); return cfg.tools;
+  },
+  removeTool(id) { cfg.tools = (cfg.tools || []).filter((t) => t.id !== id); save(); return cfg.tools; },
+  sshOpen(host) {
+    if (!/^[\w.][\w.@-]*$/.test(host)) throw new AppError('Ese servidor no es válido.');
+    const p = spawn('wt.exe', ['ssh', host], { stdio: 'ignore' });
+    p.on('error', () => spawn('cmd.exe', ['/c', 'start', 'ssh', host], { stdio: 'ignore', windowsHide: true }).on('error', console.error));
+  },
+  stopJob(rel, id) { const j = jobs.get(rel + '|' + id); if (j && j.p) { j.stopped = true; kill(j.p); } },
+  addCommand(rel, label, cmd) {
+    dir(rel);
+    cmd = String(cmd || '').trim().slice(0, 1000);
+    if (!cmd || /[\r\n]/.test(cmd)) throw new AppError('Escribe el comando en una sola línea.');
+    (proj(rel).commands ||= []).push({ id: 'c' + Date.now().toString(36), label: String(label || '').trim().slice(0, 60) || cmd.slice(0, 40), cmd, own: true });
+    save(); return commands(rel);
+  },
+  removeCommand(rel, id) { proj(rel).commands = (proj(rel).commands || []).filter((c) => c.id !== id); save(); return commands(rel); },
+
+  newEnv(rel) {
+    const i = D.info(dir(rel));
+    return { name: 'Producción', production: true, domain: '', host: cfg.host, port: cfg.port, path: '', branch: 'main', steps: D.defaultSteps(i) };
+  },
+  saveEnvs(rel, list) { proj(rel).envs = list.map(cleanEnv); save(); return envs(rel); },
+  testEnv: (e) => S.test(cleanEnv(e, 0)),
+
+  async keySetup(e) {
+    if (process.platform !== 'win32') throw new AppError('Esta función solo está disponible en Windows.');
+    const f = path.join(app.getPath('temp'), 'muelle-llave.cmd');
+    fs.writeFileSync(f, await S.keySetup(cleanEnv(e, 0)), 'utf8');
+    const err = await shell.openPath(f);
+    if (err) throw new AppError('No pude abrir la ventana de configuración.', err);
+  },
+
+  deploy: (rel, id) => ship(rel, id),
+
+  // ---------- despliegues programados ----------
+  schedules: () => cfg.schedule || [],
+  async planInfo(rel, id) {
+    const env = id === 'github' ? null : envs(rel).find((e) => e.id === id), d = dir(rel);
+    const s = await G.status(d), branch = env ? env.branch : s.branch;
+    return { branch, tip: await G.tip(d, branch), changes: s.branch === branch ? s.files.length : 0 };
+  },
+  async schedule(rel, id, at) {
+    const env = id === 'github' ? null : envs(rel).find((e) => e.id === id);
+    if (id !== 'github' && !env) throw new AppError('Ese destino ya no existe.');
+    if (env && (!env.host || !env.path)) throw new AppError('Completa primero el servidor de este destino.');
+    if (!(at > Date.now() + 5000)) throw new AppError('Elige una hora que todavía no haya pasado.');
+    const { branch, tip } = await api.planInfo(rel, id);
+    if (!env && (!tip || tip.pushed)) throw new AppError('No hay commits sin subir en esta rama, así que no habría nada que desplegar.');
+    (cfg.schedule ||= []).push({ id: 'p' + Date.now().toString(36), rel, env: id, name: env ? env.name : 'GitHub Actions', domain: env ? env.domain : D.autoDeploys(dir(rel)).filter((a) => a.branches.includes(branch)).map((a) => a.domain).join(' y '), at, branch, commit: tip ? tip.commit : '', subject: tip ? tip.subject : '' });
+    save(); keepAwake();
+    return cfg.schedule;
+  },
+  unschedule(id) { cfg.schedule = (cfg.schedule || []).filter((x) => x.id !== id); save(); keepAwake(); return cfg.schedule; },
+
+  // ---------- GitHub Actions ----------
+  runs: async (rel, n) => GH.runs(await G.webUrl(dir(rel)), n),
+  runDetail: async (rel, id) => GH.detail(await G.webUrl(dir(rel)), id),
+  serverSecrets(rel, wf) { const n = R.needs(R.workflow(dir(rel), wf)); return { names: Object.values(n.names), can: !!n.names.key, folder: n.cds.join('/') }; },
+  reconnect: (rel, wf, alias) => R.reconnect(dir(rel), wf, alias),
+  rerun: async (rel, id) => GH.rerun(await G.webUrl(dir(rel)), id),
+  async runWeb(rel, id) { const u = await G.webUrl(dir(rel)); if (/^https:\/\/github\.com\//.test(u)) return shell.openExternal(`${u}/actions/runs/${+id}`); },
+  async ghLogin() {
+    const f = path.join(app.getPath('temp'), 'muelle-github.cmd');
+    fs.writeFileSync(f, ['@echo off', 'chcp 65001 >nul', 'title Conectar GitHub', 'where gh >nul 2>nul', 'if errorlevel 1 (echo Instalando GitHub CLI... & winget install --id GitHub.cli -e & echo. & echo Cierra Muelle, vuelve a abrirla y presiona Conectar otra vez. & pause & exit)', 'gh auth login -h github.com -p https -w', 'echo.', 'echo Ya puedes cerrar esta ventana y volver a Muelle.', 'pause >nul', ''].join('\r\n'), 'utf8');
+    const err = await shell.openPath(f);
+    if (err) throw new AppError('No pude abrir la ventana para conectar GitHub.', err);
+  },
+
+  // ---------- iconos ----------
+  iconOptions: (rel) => D.icons(dir(rel)).map((f) => ({ name: path.relative(dir(rel), f).split(path.sep).join('/'), url: dataUrl(f) })),
+  async pickIcon(rel) {
+    const r = await dialog.showOpenDialog(win, { title: 'Icono del proyecto', defaultPath: dir(rel), properties: ['openFile'], filters: [{ name: 'Imágenes', extensions: Object.keys(MIME) }] });
+    if (r.canceled) return '';
+    if (fs.statSync(r.filePaths[0]).size > 10e6) throw new AppError('Esa imagen pesa más de 10 MB. Elige una más pequeña.');
+    return dataUrl(r.filePaths[0]);
+  },
+  setIcon(rel, url) {
+    dir(rel); loadIcons();
+    if (url) { if (!/^data:image\/png;base64,[\w+/=]+$/.test(url) || url.length > 200000) throw new AppError('No pude usar esa imagen.'); icons[rel] = url; } else delete icons[rel];
+    fs.writeFileSync(iconFile() + '.tmp', JSON.stringify(icons)); fs.renameSync(iconFile() + '.tmp', iconFile());
+  },
+
+  // ---------- personalización ----------
+  async fonts() {
+    if (!fontList) {
+      const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; (New-Object Drawing.Text.InstalledFontCollection).Families | ForEach-Object Name"], { timeout: 20000 });
+      fontList = r.out.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    }
+    return fontList;
+  },
+  setLook(l) {
+    const n = (v, a, b, d) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d), f = (v) => String(v || '').replace(/["\\;{}]/g, '').slice(0, 80);
+    cfg.look = { font: f(l.font), mono: f(l.mono), pri: /^#[0-9a-f]{6}$/i.test(l.pri) ? l.pri : '', hue: n(l.hue, 0, 360, 255), tint: n(l.tint, 0, 40, 12) };
+    save();
+  },
+  setBar(color, symbolColor) {
+    if (![color, symbolColor].every((c) => /^#[0-9a-f]{6}$/i.test(c))) return;
+    (cfg.bar ||= {})[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'] = { color, symbolColor };
+    save(); if (process.platform === 'win32') win.setTitleBarOverlay(bar());
+  },
+  setAutostart(on) { app.setLoginItemSettings({ openAtLogin: !!on, ...LOGIN }); return autostart(); },
+
+  cancel(rel) { const p = running.get(rel); if (p && p.pid) { running.set(rel, 'cancelado'); kill(p); } },
+
+  folder: (rel) => shell.openPath(dir(rel)),
+  code(rel) {
+    const p = spawn(process.platform === 'win32' ? 'code.cmd .' : 'code .', [], { cwd: dir(rel), shell: true, windowsHide: true, detached: false, stdio: 'ignore' });
+    return new Promise((ok, no) => { p.on('error', () => no(new AppError('No pude abrir VS Code.'))); p.on('close', (c) => (c ? no(new AppError('No encuentro el comando "code" de VS Code.')) : ok())); });
+  },
+  terminal(rel) {
+    const cwd = dir(rel);
+    const p = spawn('wt.exe', ['-d', cwd], { cwd, stdio: 'ignore' });
+    p.on('error', () => spawn('cmd.exe', ['/c', 'start', 'powershell.exe'], { cwd, stdio: 'ignore', windowsHide: true }).on('error', console.error));
+  },
+  async web(rel) { const u = await G.webUrl(dir(rel)); if (!u) throw new AppError('Este proyecto no está conectado a GitHub.'); return shell.openExternal(u); },
+  local: (url) => { if (/^http:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+(\/[\w./-]*)?$/.test(url)) return shell.openExternal(url); },
+  site: (domain) => { if (/^[\w.-]+$/.test(domain)) return shell.openExternal('https://' + domain); },
+};
+
+ipcMain.handle('api', async (ev, name, ...a) => {
+  if (!win || ev.sender !== win.webContents || !Object.hasOwn(api, name)) return { error: { message: 'Acción no permitida.' } };
+  try { return { value: await api[name](...a) }; }
+  catch (e) {
+    if (!(e instanceof AppError)) console.error(e);
+    return { error: { message: e instanceof AppError ? e.message : 'Algo falló dentro de Muelle.', detail: e.detail || (e instanceof AppError ? '' : e.stack), kind: e.kind || '' } };
+  }
+});
+
+const bar = () => { const d = nativeTheme.shouldUseDarkColors, b = (cfg.bar || {})[d ? 'dark' : 'light']; return { ...(b || (d ? { color: '#22272E', symbolColor: '#EEF0F2' } : { color: '#F6F7F8', symbolColor: '#1C2127' })), height: 40 }; };
+app.on('second-instance', show);
+app.whenReady().then(() => {
+  app.setAppUserModelId('tech.botblaze.muelle');
+  load();
+  nativeTheme.themeSource = cfg.theme || 'system';
+  shortcuts();
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'editMenu', visible: false }, { role: 'viewMenu', visible: false }]));
+  const quiet = process.argv.includes('--segundo-plano');
+  if (quiet) toTray();
+  win = new BrowserWindow({
+    show: !quiet,
+    width: 1600, height: 920, minWidth: 1180, minHeight: 640, title: 'Muelle', autoHideMenuBar: true,
+    titleBarStyle: 'hidden', titleBarOverlay: bar(),
+    icon: path.join(__dirname, 'ui', 'icon.png'),
+    backgroundColor: bar().color,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  nativeTheme.on('updated', () => { if (process.platform === 'win32' && !win.isDestroyed()) win.setTitleBarOverlay(bar()); });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.on('focus', () => send('focus'));
+  win.on('close', (e) => {
+    if (updating) return;
+    const plans = (cfg.schedule || []).length;
+    if (plans && !leaving) {
+      e.preventDefault(); toTray(); win.hide();
+      return notify('Muelle sigue abierta', `Hay ${plans === 1 ? 'un despliegue programado' : plans + ' despliegues programados'}. Para cerrarla del todo, usa su icono junto al reloj.`);
+    }
+    if (plans && dialog.showMessageBoxSync(win, { type: 'warning', message: 'Hay despliegues programados.', detail: 'Si sales, no se harán a menos que vuelvas a abrir Muelle antes de la hora.', buttons: ['Volver', 'Salir'], cancelId: 0, defaultId: 0 }) === 0) { leaving = false; return e.preventDefault(); }
+    if (!running.size && !jobs.size) return;
+    if (!running.size) {
+      const k = leaving ? 2 : dialog.showMessageBoxSync(win, { type: 'question', message: 'Hay proyectos o comandos corriendo.', detail: 'Puedes dejarlos corriendo con Muelle junto al reloj, o detenerlos y salir.', buttons: ['Volver', 'Dejar corriendo', 'Detener y salir'], cancelId: 0, defaultId: 1 });
+      if (k === 2) { for (const j of jobs.values()) if (j.p && j.p.pid) { j.stopped = true; kill(j.p); } return; }
+      e.preventDefault(); if (k === 1) { toTray(); win.hide(); }
+      return;
+    }
+    const r = dialog.showMessageBoxSync(win, { type: 'warning', message: running.size ? 'Hay un despliegue en marcha.' : 'Hay comandos corriendo.', detail: running.size ? 'Si cierras ahora se corta a medias.' : 'Si cierras Muelle, se detienen.', buttons: ['Volver', 'Cerrar de todos modos'], cancelId: 0, defaultId: 0 });
+    if (r === 0) { leaving = false; e.preventDefault(); } else for (const p of [...running.values(), ...[...jobs.values()].map((j) => j.p)]) if (p && p.pid) kill(p);
+  });
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.webContents.once('did-finish-load', () => { keepAwake(); tick(); setInterval(() => { tick(); keepAwake(); }, 10000);
+    const slow = (fn) => Promise.resolve().then(fn).catch((e) => { if (!(e instanceof AppError)) console.error(e); });
+    lookUpdate(); setInterval(() => slow(lookUpdate), 60000);
+    setTimeout(() => slow(watchAll), 20000); setInterval(() => slow(watchAll), 5 * 60000);
+    setTimeout(() => slow(checkSites), 4000); setInterval(() => slow(checkSites), 10 * 60000); });
+});
+app.on('window-all-closed', () => app.quit());

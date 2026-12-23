@@ -1,0 +1,32 @@
+{
+  "name": "muelle",
+  "productName": "Muelle",
+  "version": "1.2.0",
+  "description": "Commits, push y despliegues de tus proyectos con un botón",
+  "author": "Will",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/muelle.test.js",
+    "build": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "tech.botblaze.muelle",
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "ui/**",
+      "package.json",
+      "docs/novedades.json"
+    ],
+    "win": {
+      "target": "dir",
+      "icon": "build/icon.png"
+    }
+  }
+}

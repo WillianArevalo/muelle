@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muelle: commits y despliegues con un botón</title>
+<meta name="description" content="App de escritorio para Windows que reúne commits, despliegues por SSH, servidores y proyectos locales en una sola ventana.">
+<meta name="theme-color" content="#5AA9DC">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="web.css">
+<script src="web.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./"><i></i><i></i><i></i>Muelle</a>
+  <nav><a href="#que-hace">Qué hace</a><a href="#instalar">Instalar</a><a href="novedades.html">Novedades</a></nav>
+</header>
+<main>
+  <section class="box">
+    <div class="in">
+      <h1>Tus proyectos salen a producción con un botón</h1>
+      <p>Muelle reúne commits, despliegues, servidores y proyectos locales en una ventana de Windows. La terminal queda para cuando de verdad la necesites.</p>
+      <div class="acts"><a class="btn" data-zip href="https://github.com/WillianArevalo/muelle/releases/latest">Descargar para Windows</a><a class="btn alt" href="#clonar">Clonar el código</a></div>
+      <dl class="plate"><div><dt>Versión</dt><dd data-version>1.2.0</dd></div><div><dt>Sistema</dt><dd>Windows 10 y 11</dd></div><div><dt>Descarga</dt><dd data-size>ZIP</dd></div></dl>
+    </div>
+  </section>
+  <figure class="shot quay"><img src="img/panel.webp" width="1600" height="920" alt="Panel de Muelle: commits de los últimos 30 días apilados por proyecto, sitios y despliegues"></figure>
+
+  <section class="wrap swap">
+    <h2>Lo que hacías a mano</h2>
+    <div class="cols">
+      <pre aria-label="Comandos para desplegar a mano"><code>git add .
+git commit -m "..."
+git push origin main
+ssh usuario@servidor
+cd domains/mi-sitio/public_html
+git pull origin main
+composer install --no-dev
+php artisan migrate --force
+php artisan config:clear
+exit</code></pre>
+      <div>
+        <h3>Ahora es Desplegar</h3>
+        <p>Muelle entra por SSH y hace esos pasos en orden. Si uno falla, se detiene ahí, te muestra el error y no ejecuta los siguientes.</p>
+        <p>Antes de migrar guarda una copia de la base de datos. Y si la versión nueva salió mal, puedes volver a una anterior.</p>
+        <p>También puedes programarlo: lo dejas para las 4 de la tarde y sigues trabajando.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="que-hace">
+    <h2>Qué hace</h2>
+    <div class="row">
+      <div><h3><i class="c1"></i>Commits sin pensar el mensaje</h3><p>La IA lee tus cambios y escribe el mensaje. Si son muchos, los divide en varios commits. Antes de subir, avisa si dejaste un <code>dd()</code>, un conflicto o una clave.</p></div>
+      <figure class="shot"><img loading="lazy" src="img/cambios.webp" width="1600" height="920" alt="Pestaña Cambios con los archivos en árbol de carpetas y el mensaje del commit"></figure>
+    </div>
+    <div class="row flip">
+      <div><h3><i class="c2"></i>Errores que llegan a quien los corrige</h3><p>Muelle recoge lo que falló en GitHub Actions o en el servidor, te explica la causa y lo manda a tu sesión de OpenCode como un mensaje tuyo. Tapa claves y correos antes de enviarlo.</p></div>
+      <figure class="shot"><img loading="lazy" src="img/opencode.webp" width="1600" height="920" alt="Ventana Mandar a OpenCode con el informe de un despliegue fallido"></figure>
+    </div>
+    <div class="row">
+      <div><h3><i class="c3"></i>El servidor a la vista</h3><p>Errores de Laravel, variables que faltan en el <code>.env</code>, respaldos y versiones anteriores. Se comparan solo los nombres de las variables: sus valores no salen del servidor.</p></div>
+      <figure class="shot"><img loading="lazy" src="img/servidor.webp" width="1600" height="920" alt="Pestaña Servidor con errores recientes, versiones y variables del .env"></figure>
+    </div>
+    <div class="also">
+      <div><h3>Levantar proyectos</h3><p>PHP, Python, Vite o Flutter, cada uno en su puerto y todos a la vista.</p></div>
+      <div><h3>Panel del día</h3><p>Lo que falta por subir, qué sitios no responden y qué proyectos llevan días sin desplegarse.</p></div>
+      <div><h3>Tu IA, tu gasto</h3><p>Funciona con Claude Code, OpenCode, una clave de API u Ollama. Eliges el modelo y ves cuánto llevas.</p></div>
+    </div>
+  </section>
+
+  <section class="wrap" id="instalar">
+    <h2>Instalar</h2>
+    <div class="cols">
+      <div>
+        <h3>Descargar la app</h3>
+        <ol>
+          <li><a data-zip href="https://github.com/WillianArevalo/muelle/releases/latest">Descarga el ZIP</a> y descomprímelo en una carpeta fija, por ejemplo Documentos.</li>
+          <li>Abre <code>Muelle\app\Muelle.exe</code>. Crea su acceso directo la primera vez.</li>
+          <li>Elige la carpeta donde guardas tus proyectos.</li>
+        </ol>
+        <p class="hint">Windows puede avisar que no reconoce la app, porque no tiene firma digital. Si la descargaste de aquí, elige "Más información" y "Ejecutar de todas formas".</p>
+        <p class="hint">Necesitas Git. GitHub CLI y el cliente SSH de Windows son para ver GitHub Actions y desplegar.</p>
+      </div>
+      <div id="clonar">
+        <h3>Clonar y mejorarla</h3>
+        <p>Es una app de Electron en JavaScript. Necesitas Node 22 o más nuevo.</p>
+        <div class="code"><pre><code>git clone https://github.com/WillianArevalo/muelle.git
+cd muelle
+npm ci
+npm start</code></pre><button type="button" data-copy>Copiar</button></div>
+        <p>Crea una rama por cada cambio y abre un pull request hacia <code>main</code>. La <a href="https://github.com/WillianArevalo/muelle#trabajar-entre-varios">guía del repositorio</a> explica el resto.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><span>Muelle <span data-version>1.2.0</span></span><a href="novedades.html">Novedades</a><a href="https://github.com/WillianArevalo/muelle">Código en GitHub</a></footer>
+</body>
+</html>
