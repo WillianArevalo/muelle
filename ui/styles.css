@@ -209,3 +209,13 @@ details > summary { cursor: pointer; color: var(--mute); }
 .ver h3 { margin: 16px 0 6px; display: flex; align-items: center; gap: 8px; } .ver h3::before { content: ""; width: 12px; height: 9px; border-radius: 2px; background: #5AA9DC; } .ver h3.mejora::before { background: #C9B83F; } .ver h3.arreglo::before { background: #E2725B; }
 .ver ul { list-style: none; display: grid; gap: 6px; padding-left: 20px; } .ver li { max-width: 72ch; }
 .changes { padding-left: 20px; display: grid; gap: 6px; max-height: 320px; overflow: auto; margin: 4px 0; }
+/* Ajustes, GitHub */
+.hub { container-type: inline-size; } .hub .block { gap: 12px; } .hub > section + section { margin-top: 34px; }
+.me { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .me img, .me .face { width: 72px; height: 72px; border-radius: 50%; margin-right: 8px; flex: none; } .me .face { display: grid; place-items: center; background: var(--pick); font-size: 30px; font-weight: 700; } .me h2 { font-size: 22px; } .me > .grow { min-width: 220px; }
+.cal { overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; } .cal-in { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 5px 6px; min-width: 700px; max-width: 980px; font-size: 12px; color: var(--mute); }
+.cal-m { grid-column: 2; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); height: 16px; } .cal-m span { grid-column: var(--x) / span 3; grid-row: 1; white-space: nowrap; }
+.cal-d { display: grid; grid-template-rows: repeat(7, 1fr); } .cal-d span { line-height: 1; align-self: center; } .cal-d span:nth-child(1) { grid-row: 2; } .cal-d span:nth-child(2) { grid-row: 4; } .cal-d span:nth-child(3) { grid-row: 6; }
+.cal-g { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-auto-columns: minmax(0, 1fr); gap: 3px; } .cal i { aspect-ratio: 1; border-radius: 2px; background: var(--pick); } .cal i.void { background: none; }
+.cal i.l1 { background: color-mix(in oklab, var(--ok) 32%, var(--bg)); } .cal i.l2 { background: color-mix(in oklab, var(--ok) 55%, var(--bg)); } .cal i.l3 { background: color-mix(in oklab, var(--ok) 78%, var(--bg)); } .cal i.l4 { background: var(--ok); }
+.cal-k { grid-column: 2; display: flex; align-items: center; justify-content: flex-end; gap: 4px; } .cal-k i { width: 12px; } .cal-k span { margin: 0 4px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .filters input { flex: 1 1 200px; } .filters .pickr { width: 210px; } .hub b .ic { width: 14px; height: 14px; margin-left: 6px; vertical-align: -2px; color: var(--mute); }

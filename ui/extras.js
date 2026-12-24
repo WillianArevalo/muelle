@@ -140,7 +140,7 @@ async function loadRuns(rel) {
 const connect = (e) => h('div.none', h('h2', e.kind === 'gh-access' ? 'Sin acceso a este repositorio' : e.kind ? 'Conecta GitHub' : 'No se pudo consultar'), h('p', e.message),
   e.kind === 'gh-login' || e.kind === 'gh-missing' ? h('p', 'Se abre una ventana y tu navegador para que inicies sesión. Solo hay que hacerlo una vez.') : null,
   h('div.row', e.kind ? h('button.btn.pri', { onclick: () => call('ghLogin').then(() => { V.linking = true; }, showError) }, 'Conectar GitHub') : null, h('button.btn', { onclick: recheck }, 'Volver a revisar')));
-function recheck() { V.linking = false; if (cur) return loadRuns(cur); return pool(list.filter((p) => !p.hidden && (brief[p.rel] || {}).actions), (p) => loadRuns(p.rel), 3); }
+function recheck() { V.linking = false; if (!cur && view === 'settings' && SET.tab === 'github') return loadHub(true); if (cur) return loadRuns(cur); return pool(list.filter((p) => !p.hidden && (brief[p.rel] || {}).actions), (p) => loadRuns(p.rel), 3); }
 function actionsPane(p) {
   const a = A[cur];
   if (!a) return h('div.page', h('p.none', 'Consultando GitHub…'));

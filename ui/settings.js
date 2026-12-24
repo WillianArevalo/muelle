@@ -101,7 +101,6 @@ function setAi() {
   cfg.opencode ? h('section.block', h('h2', 'Para corregir en OpenCode'), h('p.hint', 'Cuando mandas un error a una sesión, OpenCode lo corrige con este modelo. Puedes cambiarlo en cada envío.'), h('div.fld', h('span', 'Modelo'), picker({ id: 'af', label: 'Modelo para corregir', value: a.fix || '', opts: [['', 'El que ya usa la sesión'], ...oc], on: (v) => { a.fix = v; draw(); } }))) : null,
   saveRow(), usageBlock());
 }
-const setGithub = () => h('div.form', h('section.block', h('h2', 'Cuenta de GitHub'), h('p', 'Sirve para ver si los despliegues automáticos de GitHub Actions funcionaron. Subir y traer cambios no lo necesita.'), h('p.hint', 'La sesión la guarda GitHub CLI. Muelle no ve tu contraseña ni tu clave.'), h('div', h('button.btn.pri', { onclick: () => call('ghLogin').then(() => { V.linking = true; }, showError) }, 'Conectar GitHub'))));
 async function lookNow(e) {
   const b = e.currentTarget; b.disabled = true;
   try { UPDATE = await call('checkUpdate'); drawList(); draw(); toast(UPDATE ? `Está lista la ${UPDATE.version}.` : 'Ya tienes la versión más reciente.'); } catch (x) { showError(x); b.disabled = false; }
