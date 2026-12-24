@@ -437,8 +437,8 @@ const api = {
 
   async open(rel) {
     const d = dir(rel);
-    const [status, branches, log, tracksBuild, activity, web, apart] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d)]);
-    return { apart, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), auto: D.autoDeploys(d), commands: commands(rel) };
+    const [status, branches, log, tracksBuild, activity, web, apart, unsent] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d), G.unsent(d)]);
+    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), auto: D.autoDeploys(d), commands: commands(rel) };
   },
   show: (rel, hash) => G.show(dir(rel), hash),
   report: (groups, period) => AI.report(groups, period, brain(), apiKey()),
@@ -456,7 +456,7 @@ const api = {
   switchTo: (rel, b, create) => G.switchTo(dir(rel), b, create),
   moveChanges: (rel, files, name, create) => G.moveChanges(dir(rel), files, name, create),
   recover: (rel, hash) => G.recover(dir(rel), hash),
-  undo: (rel) => G.undo(dir(rel)),
+  undo: (rel, hashes) => G.undo(dir(rel), hashes),
 
   // Ejecuta un comando del proyecto y espera a que termine. La salida llega por el canal "job".
   async runJob(rel, id) {
