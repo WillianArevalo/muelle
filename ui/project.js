@@ -12,7 +12,7 @@ function drawProject(p) {
   if ((p.tab === 'actions' && !d.actions) || (p.tab === 'server' && !d.envs.length && !d.sites.length)) p.tab = 'sum';
   const pane = { server: serverPane, actions: actionsPane, sum: sumPane, diff: diffPane, history: historyPane, ship: shipPane, cmds: cmdPane, tasks: taskPane }[p.tab];
   return h('div.proj-page',
-    h('header', h('button.tilebtn', { title: 'Cambiar icono', 'aria-label': 'Cambiar icono', onclick: () => iconBox(it) }, tile(it, true)), h('div.grow', h('h1.cut', it.name), it.group ? h('p.hint.cut', it.group) : null), upButton(cur), branch,
+    h('header', h('button.tilebtn', { title: 'Cambiar icono', 'aria-label': 'Cambiar icono', onclick: () => iconBox(it) }, tile(it, true)), h('div.grow', h('h1.cut', it.name), it.group ? h('p.hint.cut', it.group) : null), upButton(cur), branch, d.branches.length > 1 ? h('button.btn.sq', { id: 'ramas', disabled: busy || s.merging, onclick: ramasBox, title: 'Llevar cambios entre ramas', 'aria-label': 'Llevar cambios entre ramas' }, ic('merge')) : null,
       s.behind ? h('button.btn', { disabled: busy, onclick: pull }, ic('down'), `Traer ${plural(s.behind, 'commit', 'commits')}`) : null,
       s.ahead || !s.upstream ? h('button.btn', { disabled: busy, title: hits(p) ? `Al subir se actualiza ${hits(p)}` : '', onclick: pushNow }, ic('up'), s.ahead ? `Subir ${plural(s.ahead, 'commit', 'commits')}` : 'Publicar rama') : null,
       h('div.group', ibtn('code', 'Abrir en VS Code', () => call('code', cur).catch(showError)), ibtn('term', 'Abrir terminal', () => call('terminal', cur).catch(showError)), ibtn('folder', 'Abrir carpeta', () => call('folder', cur)), d.web ? ibtn('github', 'Abrir en GitHub', () => call('web', cur).catch(showError)) : null)),
@@ -46,6 +46,7 @@ function sumPane(p, busy, it) {
         h('section.block', h('h2', 'Estado'), h('div.rows',
           h('button.work', { onclick: () => setTab('diff') }, h('span.grow', 'Archivos sin commit'), h('b', String(s.files.length))),
           h('button.work', { onclick: () => setTab('history') }, h('span.grow', 'Commits sin subir'), h('b', String(s.ahead))),
+          p.data.branches.length > 1 && !s.merging ? h('button.work', { disabled: busy, onclick: ramasBox }, h('span.grow', 'Llevar cambios entre ramas'), ic('merge')) : null,
           h('button.work', { onclick: () => setTab('ship') }, h('span.grow', 'Último despliegue'), h('span.st' + (ship ? (ship.ok ? '.ok' : '.bad') : ''), ship ? `${ship.ok ? '' : shipText(ship) + ', '}${ago(ship.at)}` : envs.length ? 'Ninguno desde aquí' : 'Sin destino')))),
         types.length ? h('section.block', h('h2', 'En qué se fue el trabajo'), h('div.bars', types.map(([k, n]) => h('button', { 'aria-pressed': String(p.type === k), onclick: () => { p.type = p.type === k ? null : k; p.day = null; draw(); } }, h('span.grow', TYPES[k] || 'Otros'), h('b', String(n)), h('i', { vars: { '--w': `${(n / types[0][1]) * 100}%` } }))))) : null,
         people.length > 1 ? h('section.block', h('h2', 'Quiénes'), h('div.rows', people.slice(0, 8).map(([a, n]) => h('div.work', h('span.grow.cut', a), h('b', String(n)))))) : null,

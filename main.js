@@ -15,6 +15,7 @@ const V = require('./lib/review');
 const SV = require('./lib/server');
 const OC = require('./lib/opencode');
 const U = require('./lib/update');
+const B = require('./lib/ramas');
 const { run, kill } = require('./lib/run');
 const { AppError } = G;
 
@@ -448,6 +449,9 @@ const api = {
   async push(rel) { await G.push(dir(rel)); watchRun(rel); },
   pull: (rel) => G.pull(dir(rel)),
   abortMerge: (rel) => G.abortMerge(dir(rel)),
+  compareBranches: (rel, a, b) => B.compare(dir(rel), a, b),
+  async bring(rel, from, to, push) { const r = await B.bring(dir(rel), from, to, push); if (r.pushed) watchRun(rel, r.sha); return r; },
+  openMerge: (rel, from, to) => B.open(dir(rel), from, to),
   switchTo: (rel, b, create) => G.switchTo(dir(rel), b, create),
   moveChanges: (rel, files, name, create) => G.moveChanges(dir(rel), files, name, create),
   recover: (rel, hash) => G.recover(dir(rel), hash),

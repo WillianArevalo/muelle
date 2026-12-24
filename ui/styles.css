@@ -168,6 +168,7 @@ dialog { width: min(700px, 92vw); max-height: 88vh; padding: 0; border: 1px soli
 .help code { font: 12.5px var(--mono); background: var(--pick); border-radius: 4px; padding: 1px 5px; }
 
 /* ---------- errores, servidor, sitios y grupos ---------- */
+.sides { display: grid; gap: 22px; } .side { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); } .side h3 { font-size: 16px; }
 .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .tip.calm { background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .alarm h2 { color: var(--bad); }
