@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.5.1", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "Libera los puertos ocupados",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Otros puertos ocupados: la barra derecha muestra los servidores que Muelle no reconoce, con un botón para detenerlos."},
+      {"tipo": "mejora", "texto": "Si el puerto de un proyecto está ocupado, puedes detener lo que lo usa y levantarlo ahí mismo."},
+      {"tipo": "arreglo", "texto": "Los proyectos de Python levantados desde otra terminal ya se reconocen aunque su comando no diga la carpeta."}
+    ]
+  },
+  {
     "version": "1.5.0", "fecha": "2026-12-23", "por": "Will",
     "titulo": "Tu cuenta de GitHub y ramas más claras",
     "cambios": [
