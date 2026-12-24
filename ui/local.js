@@ -56,12 +56,20 @@ async function begin(rel, opt) {
   hurry = Date.now() + 15000;
 }
 async function busyBox(rel, b, opt) {
-  const w = b.who, who = w && (w.rel ? nameOf(w.rel) : w.folder || w.service || w.name) || 'otro programa', can = w && (w.rel || w.folder);
-  const v = await confirmBox(`El puerto ${b.port} está ocupado`, [`Lo está usando ${who}${w && w.from ? `, desde ${w.from}` : ''}.`], [...(can ? [{ label: `Detener ${who}`, value: 'stop' }] : []), { label: `Usar el ${b.free}`, value: 'free', cls: '.pri' }]);
-  if (v === 'stop') { await stopOne(w); await new Promise((ok) => setTimeout(ok, 700)); return begin(rel, { ...opt, port: b.port }); }
+  const w = b.who, who = w && (w.rel ? nameOf(w.rel) : w.folder || w.service || w.name) || 'otro programa', can = w && w.can, odd = can && isOdd(w);
+  const v = await confirmBox(`El puerto ${b.port} está ocupado`, [`Lo está usando ${who}${w && w.from ? `, desde ${w.from}` : ''}.`, odd ? `No reconozco de qué proyecto es. Su comando: ${w.cmd}` : null].filter(Boolean), [...(can ? [{ label: `Detener ${who}`, value: 'stop' }] : []), { label: `Usar el ${b.free}`, value: 'free', cls: '.pri' }]);
+  if (v === 'stop') { await stopOne(w, odd); await new Promise((ok) => setTimeout(ok, 700)); return begin(rel, { ...opt, port: b.port }); }
   if (v === 'free') return begin(rel, { ...opt, port: b.free });
 }
-const stopOne = (x) => (x.job ? call('stopJob', ...split(x.job)) : call('stopPort', x.port, x.pid));
+const stopOne = (x, any) => (x.job ? call('stopJob', ...split(x.job)) : call('stopPort', x.port, x.pid, any));
+// Servidores que nadie reclama: no se sabe de qué proyecto son, pero ocupan un puerto.
+const isOdd = (x) => x.can && !x.rel && !x.folder && !x.job && x.kind !== 'ngrok';
+async function stopOdd(x) {
+  if (!(await confirmBox(`Detener ${x.name}`, [`Ocupa el puerto ${x.port}${x.from ? `, desde ${x.from}` : ''}. No reconozco de qué proyecto es, así que revisa que no lo necesites.`, `Su comando: ${x.cmd}`], [{ label: 'Detener', value: 1, cls: '.pri' }]))) return;
+  try { await stopOne(x, true); toast(`El puerto ${x.port} quedó libre.`); } catch (e) { showError(e); }
+  readPorts();
+}
+const oddRow = (x) => h('div.berth.off', h('button.port', { title: `Abrir ${x.url}`, 'aria-label': `Abrir el puerto ${x.port}`, onclick: () => call('local', x.url) }, String(x.port)), h('span.grow.cut', { title: x.cmd }, x.name), h('button.icon.halt', { title: 'Detener', 'aria-label': `Detener ${x.name} en el puerto ${x.port}`, onclick: () => stopOdd(x) }, ic('stop')));
 const split = (k) => { const i = k.indexOf('|'); return [k.slice(0, i), k.slice(i + 1)]; };
 async function down(rel) {
   const out = portsOf(rel).filter((x) => !x.job);
@@ -143,7 +151,7 @@ function drawDock() {
   rels.sort((a, b) => first(a) - first(b));
   const other = all.filter((x) => !x.rel && x.folder), used = new Set(all.map((x) => x.port)), free = L.fixed.filter((f) => !isUp(f.rel) && proj(f.rel));
   const srv = [...new Map(all.filter((x) => x.service).reverse().map((x) => [x.service, x])).values()].reverse(), runs = Object.values(J).filter((j) => isLocal(j) && !/^local:/.test(j.id) && (j.on || !j.ok) && !j.stopped), bad = Object.values(J).filter((j) => /^local:/.test(j.id || '') && !j.on && !j.ok && !j.stopped);
-  const t = L.tools || { own: [] };
+  const t = L.tools || { own: [] }, odd = all.filter(isOdd);
   d.replaceChildren(h('div.dock-top'), h('div.dock-b',
     h('section', h('div.dock-h', h('h2.grow', 'Levantado'), h('button.icon', { title: 'Ver todo lo que corre en Muelle', 'aria-label': 'Ver todo lo que corre en Muelle', onclick: () => openRun() }, ic('term')), h('button.icon', { title: 'Asignar puertos', 'aria-label': 'Asignar puertos', onclick: () => settings('ports').catch(showError) }, ic('tune'))),
       L.ports ? null : h('p.hint', 'Revisando los puertos…'), rels.map(dockProject), other.map((x) => moor(x.folder, h('span.moor-f', ic('folder')), fromText([x]), h('button.icon.halt', { title: 'Detener', 'aria-label': `Detener ${x.folder}`, onclick: async () => { if (await confirmBox(`Detener ${x.folder}`, [`Está en el puerto ${x.port}${x.from ? `, desde ${x.from}` : ''}.`], [{ label: 'Detener', value: 1, cls: '.pri' }])) stopOne(x).then(() => setTimeout(readPorts, 600), showError); } }, ic('stop')), berth(x, 0))),
@@ -154,6 +162,7 @@ function drawDock() {
     h('section', h('h2', 'Herramientas'), runs.map(toolRow), h('div.tools',
       t.scrcpy ? h('button.btn', { onclick: phoneBox }, ic('phone'), 'Ver celular') : null, t.ngrok ? h('button.btn', { onclick: ngrokBox }, ic('share'), 'ngrok') : null, h('button.btn', { onclick: sshBox }, ic('ssh'), 'SSH'),
       t.own.map((x) => h('button.btn', { title: x.cmd, onclick: () => tool('own', x.id), oncontextmenu: (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, [{ icon: 'x', label: 'Quitar botón', do: async () => { L.tools.own = await call('removeTool', x.id); drawDock(); } }]); } }, ic('play'), h('span.cut', x.label))), h('button.btn.dash', { onclick: toolBox }, ic('plus'), 'Agregar'))),
+    odd.length ? h('section', h('h2', 'Otros puertos ocupados'), odd.map(oddRow)) : null,
     srv.length ? h('section', h('h2', 'Servicios'), srv.map((x) => h('div.berth.off', h('span.port', String(x.port)), h('span.grow', x.service)))) : null));
   d.querySelector('.dock-b').scrollTop = top;
 }
