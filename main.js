@@ -15,6 +15,7 @@ const V = require('./lib/review');
 const E = require('./lib/entrega');
 const SV = require('./lib/server');
 const OC = require('./lib/opencode');
+const HB = require('./lib/github');
 const U = require('./lib/update');
 const B = require('./lib/ramas');
 const { run, kill } = require('./lib/run');
@@ -656,6 +657,19 @@ const api = {
     fs.writeFileSync(f, ['@echo off', 'chcp 65001 >nul', 'title Conectar GitHub', 'where gh >nul 2>nul', 'if errorlevel 1 (echo Instalando GitHub CLI... & winget install --id GitHub.cli -e & echo. & echo Cierra Muelle, vuelve a abrirla y presiona Conectar otra vez. & pause & exit)', 'gh auth login -h github.com -p https -w', 'echo.', 'echo Ya puedes cerrar esta ventana y volver a Muelle.', 'pause >nul', ''].join('\r\n'), 'utf8');
     const err = await shell.openPath(f);
     if (err) throw new AppError('No pude abrir la ventana para conectar GitHub.', err);
+  },
+
+  // ---------- cuenta de GitHub ----------
+  ghAccount: (year) => HB.account(year),
+  ghRepos: () => HB.repos(),
+  ghLocal: async () => ({ links: await HB.links(cfg.root, G.scan(cfg.root)), loose: HB.loose(cfg.root) }),
+  ghWeb(p) { if (!/^[\w.-]+(\/[\w.-]+)?$/.test(p)) throw new AppError('Esa dirección no es válida.'); return shell.openExternal(`https://github.com/${p}`); },
+  ghClone: (full, group) => HB.clone(cfg.root, full, group),
+  ghCheck: (rel) => HB.check(dir(rel)),
+  async ghPublish(rel, o) {
+    const d = known.has(rel) ? dir(rel) : HB.loose(cfg.root).includes(rel) ? path.join(cfg.root, rel) : null;
+    if (!d) throw new AppError('Ese proyecto ya no está en tu carpeta de trabajo.');
+    return HB.publish(d, o, (await HB.account()).login);
   },
 
   // ---------- iconos ----------
