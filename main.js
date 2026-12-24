@@ -12,6 +12,7 @@ const L = require('./lib/local');
 const R = require('./lib/repair');
 const W = require('./lib/workflow');
 const V = require('./lib/review');
+const E = require('./lib/entrega');
 const SV = require('./lib/server');
 const OC = require('./lib/opencode');
 const U = require('./lib/update');
@@ -611,6 +612,13 @@ const api = {
   },
 
   deploy: (rel, id) => ship(rel, id),
+  // Lo que llegaría al servidor si se desplegara ahora.
+  pending(rel, id) {
+    const env = envs(rel).find((e) => e.id === id);
+    if (!env) throw new AppError('Ese destino ya no existe.');
+    const last = (proj(rel).ships || []).find((x) => x.ok && x.commit && x.env === env.name && x.domain === env.domain);
+    return E.pending(dir(rel), env, last && last.commit);
+  },
 
   // ---------- despliegues programados ----------
   schedules: () => cfg.schedule || [],
