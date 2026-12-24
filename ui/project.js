@@ -158,6 +158,7 @@ function shipPane(p, busy, it) {
         h('section.block', h('div.row', ready ? h('button.btn.go', { onclick: deploy, disabled: busy || run.active }, `Desplegar en ${e.name}`) : h('button.btn.go', { onclick: () => editEnv(e) }, 'Completar servidor'),
           run.active ? null : h('button.btn', { disabled: busy, onclick: () => planBox().catch(showError) }, ic('clock'), 'Programar'),
           run.active ? h('button.btn', { onclick: () => call('cancel', cur) }, ic('stop'), 'Cancelar') : h('button.btn', { disabled: busy, onclick: () => editEnv(e) }, 'Editar'), e.domain ? h('button.btn', { onclick: () => call('site', e.domain) }, ic('web'), 'Ver sitio') : null),
+          ready ? entregaBlock(p, e, busy || run.active) : null,
           run.result ? h('div.row', h('p.result.' + (run.result.ok ? 'ok' : 'bad'), { role: 'status' }, run.result.text), run.result.kind === 'key' ? h('button.link', { onclick: () => keySetup(e) }, 'Entrar sin contraseña') : null) : null,
           run.result && !run.result.ok && !run.active ? [h('div.row', problemBtns(cur, 's' + e.id, { kind: 'ship', env: e.id, text: run.result.text, log: p.log }, true)), helpBlock(p, 's' + e.id)] : null,
           h('ol.steps', e.steps.map((st, i) => {
@@ -197,7 +198,7 @@ async function deploy() {
       p.runs[env.id].result = { ok: false, text: e.message, kind: e.kind };
       if (e.detail && !p.log) p.log = e.detail;
       if (rel !== cur) toast(`${proj(rel).name}: el despliegue falló. ${e.message}`, { bad: true });
-    } finally { p.runs[env.id].active = false; }
+    } finally { p.runs[env.id].active = false; if ((p.inc || {})[env.id]) Object.assign(p.inc[env.id], { key: '', r: null }); }
   });
   await reloadProjects(); draw();
 }
