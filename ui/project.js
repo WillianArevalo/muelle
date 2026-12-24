@@ -111,24 +111,34 @@ async function loadDiff() {
 
 // ---------- commits ----------
 function historyPane(p, busy) {
-  const { log, status: s } = p.data, q = (p.q || '').toLowerCase();
+  const { log, status: s, unsent } = p.data, q = (p.q || '').toLowerCase(), mine = new Set(unsent), marks = p.marks = new Set([...(p.marks || [])].filter((x) => mine.has(x)));
   let day = '';
   const rows = [];
   log.forEach((c, i) => {
     if (q && !`${c.subject} ${c.author} ${c.hash}`.toLowerCase().includes(q)) return;
     const d = dayName(c.at);
     if (d !== day) rows.push(h('h3.day', (day = d)));
-    rows.push(h('button.commit' + (c.hash === p.commit ? '.sel' : ''), { id: 'c' + c.hash, onclick: () => { p.commit = c.hash; draw(); loadCommit(); } }, h('span.grow', h('span.two', c.subject), h('small.cut', `${c.author}, ${hour(c.at)}`)), i < s.ahead ? h('span.st.warn', 'sin subir') : null));
+    const local = mine.has(c.hash);
+    const row = h('button.commit' + (c.hash === p.commit ? '.sel' : ''), { id: 'c' + c.hash, onclick: () => { p.commit = c.hash; draw(); loadCommit(); } }, h('span.grow', h('span.two', c.subject), h('small.cut', `${c.author}, ${hour(c.at)}`)), local ? h('span.st.warn', 'sin subir') : null);
+    rows.push(!local ? row : h('div.unsent', h('input', { type: 'checkbox', id: 'm' + c.hash, checked: marks.has(c.hash), disabled: busy || s.merging, 'aria-label': `Marcar: ${c.subject}`, onchange: (e) => { if (e.target.checked) marks.add(c.hash); else marks.delete(c.hash); draw(); } }), row));
   });
-  const x = p.shown && p.shown.hash === p.commit ? p.shown : null, i = log.findIndex((c) => c.hash === p.commit);
+  const x = p.shown && p.shown.hash === p.commit ? p.shown : null;
   return h('div.cols',
     h('section.left', { 'aria-label': 'Commits' }, h('div.bar', h('input.grow', { type: 'text', id: 'q', value: p.q || '', placeholder: 'Buscar en los commits', 'aria-label': 'Buscar en los commits', oninput: (e) => { p.q = e.target.value; draw(); } })),
-      h('div.files', { 'data-keep': 'log' }, rows.length ? rows : h('p.none', log.length ? 'Ningún commit coincide.' : 'Este proyecto todavía no tiene commits.'), log.length >= 300 && !q ? h('p.none', 'Se muestran los últimos 300. El resto está en GitHub.') : null)),
+      h('div.files', { 'data-keep': 'log' }, rows.length ? rows : h('p.none', log.length ? 'Ningún commit coincide.' : 'Este proyecto todavía no tiene commits.'), log.length >= 300 && !q ? h('p.none', 'Se muestran los últimos 300. El resto está en GitHub.') : null),
+      unsent.length ? h('div.compose', h('p.hint', 'Marca commits sin subir para convertirlos otra vez en cambios. Tus archivos no se tocan.'), h('div.row', h('button.btn', { id: 'uncommit', disabled: busy || s.merging || !marks.size, onclick: () => uncommit([...marks]) }, marks.size ? `Convertir ${plural(marks.size, 'commit', 'commits')} en cambios` : 'Convertir en cambios'), marks.size < unsent.length ? h('button.link', { disabled: busy, onclick: () => { for (const x of unsent) marks.add(x); draw(); } }, 'Marcar todos') : h('button.link', { onclick: () => { marks.clear(); draw(); } }, 'Quitar marcas'))) : null),
     h('section.right', { 'data-keep': 'commit' }, !p.commit ? h('p.none', 'Elige un commit para ver qué cambió.') : !x ? h('p.none', 'Abriendo…') : [
       h('div.cm', h('h2', x.message.split('\n')[0]), x.message.includes('\n') ? h('p.body', x.message.split('\n').slice(1).join('\n').trim()) : null, h('p.hint', `${x.author}, ${dayName(x.at).toLowerCase()} a las ${hour(x.at)}, `, h('code', x.hash)),
-        i === 0 && s.ahead && !s.merging ? h('div', h('button.btn', { disabled: busy, title: 'Los archivos vuelven a la lista de cambios', onclick: () => act('Deshaciendo', async (_, rel) => { await call('undo', rel); p.commit = null; }, 'Commit deshecho. Tus archivos siguen igual.') }, 'Deshacer commit')) : null,
+        mine.has(x.hash) && !s.merging ? h('div', h('button.btn', { disabled: busy, title: 'Los archivos vuelven a la lista de cambios', onclick: () => uncommit([x.hash]) }, 'Deshacer commit')) : null,
         h('ul.stat', x.files.slice(0, 60).map((f) => h('li', h('span.grow.cut', f.path), f.bin ? h('small', 'binario') : [f.add ? h('b.plus', `+${f.add}`) : null, f.del ? h('b.minus', `−${f.del}`) : null])), x.files.length > 60 ? h('li', `y ${x.files.length - 60} archivos más`) : null)),
       h('pre.diff', x.frag.cloneNode(true))]));
+}
+async function uncommit(hashes) {
+  const p = P[cur], log = p.data.log, last = log.find((c) => hashes.includes(c.hash));
+  const ok = await act('Deshaciendo', async (_, rel) => { await call('undo', rel, hashes); p.commit = null; p.marks = new Set(); if (!p.msg && last) p.msg = last.subject; });
+  if (!ok) return;
+  if (P[cur] === p) setTab('diff');
+  toast(`${hashes.length === 1 ? 'El commit volvió' : `Los ${hashes.length} commits volvieron`} a la lista de cambios.`, { label: 'Pasar a otra rama', action: () => { if (P[cur] === p) moveBox(); } });
 }
 async function loadCommit() {
   const rel = cur, p = P[rel];
