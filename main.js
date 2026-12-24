@@ -466,6 +466,7 @@ const api = {
   removeBranch(rel, b, where) { planned(rel, b); return N.remove(dir(rel), b, where); },
   restoreBranch: (rel, b, at) => N.restore(dir(rel), b, at),
   switchTo: (rel, b, create) => G.switchTo(dir(rel), b, create),
+  leave: (rel, b) => G.leave(dir(rel), b),
   moveChanges: (rel, files, name, create) => G.moveChanges(dir(rel), files, name, create),
   recover: (rel, hash) => G.recover(dir(rel), hash),
   undo: (rel, hashes) => G.undo(dir(rel), hashes),
