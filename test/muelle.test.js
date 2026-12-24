@@ -248,7 +248,9 @@ test('servidor: respaldo, errores, .env y vuelta atrás', async () => {
   const go = async (f) => { const ln = []; return { r: await f({ onStep() {}, onLine: (l) => ln.push(l), onSpawn() {} }), ln }; };
   let x = await go((on) => S.deploy(env, on)); assert.ok(x.ln.some((l) => /^Respaldo: .*\.sql\.gz$/.test(l)), x.ln.join('|'));
   const dumps = () => fs.readdirSync(path.join(home, 'respaldos-muelle')); assert.equal(dumps().length, 1);
-  const sql = require('zlib').gunzipSync(fs.readFileSync(path.join(home, 'respaldos-muelle', dumps()[0]))).toString(); assert.match(sql, /clave=cl#ve=\$x .*-h localhost -P 3306 -u yo bd/);
+  const sql = () => require('zlib').gunzipSync(fs.readFileSync(path.join(home, 'respaldos-muelle', dumps()[0]))).toString(); assert.match(sql(), /clave=cl#ve=\$x .*--no-tablespaces -h localhost -u yo bd/); // sin puerto: entra por el socket
+  const envFile = path.join(app, '.env'), was = fs.readFileSync(envFile, 'utf8'); fs.rmSync(path.join(home, 'respaldos-muelle', dumps()[0])); fs.writeFileSync(envFile, was.replace('DB_HOST=localhost', 'DB_HOST=10.0.0.5\r\nDB_PORT=3307'));
+  await go((on) => S.deploy(env, on)); assert.match(sql(), /-h 10\.0\.0\.5 -P 3307 -u yo bd/); fs.writeFileSync(envFile, was);
   w(home, 'dfail', ''); await assert.rejects(go((on) => S.deploy(env, on)), /Respaldar la base de datos/); assert.equal(dumps().length, 1); fs.rmSync(path.join(home, 'dfail'));
   const s = await SV.inspect(env); assert.ok(!JSON.stringify(s).includes('secreto-del-servidor') && !JSON.stringify(s).includes('cl#ve'));
   assert.deepEqual(s.errors.map((y) => [y.count, y.file]), [[1, ''], [2, 'app/Http/Pagos.php:33']]); assert.ok(!/userId/.test(s.errors[1].msg)); assert.equal(s.info.APP_DEBUG, 'true'); assert.equal(s.backups.length, 1);
