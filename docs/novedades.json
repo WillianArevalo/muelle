@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.6.0", "fecha": "2026-12-24", "por": "Will",
+    "titulo": "Lo que está corriendo, primero",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Los proyectos que están corriendo suben al inicio de la lista y vuelven a su lugar al detenerlos."},
+      {"tipo": "arreglo", "texto": "Las dependencias de Composer ya se instalan en servidores que no permiten proc_open. Antes el despliegue se detenía en ese paso."}
+    ]
+  },
+  {
     "version": "1.5.2", "fecha": "2026-12-23", "por": "Will",
     "titulo": "Respaldos que no se detienen",
     "cambios": [
