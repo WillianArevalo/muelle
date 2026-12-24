@@ -12,9 +12,11 @@ const L = require('./lib/local');
 const R = require('./lib/repair');
 const W = require('./lib/workflow');
 const V = require('./lib/review');
+const E = require('./lib/entrega');
 const SV = require('./lib/server');
 const OC = require('./lib/opencode');
 const U = require('./lib/update');
+const B = require('./lib/ramas');
 const { run, kill } = require('./lib/run');
 const { AppError } = G;
 
@@ -435,8 +437,8 @@ const api = {
 
   async open(rel) {
     const d = dir(rel);
-    const [status, branches, log, tracksBuild, activity, web, apart] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d)]);
-    return { apart, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), auto: D.autoDeploys(d), commands: commands(rel) };
+    const [status, branches, log, tracksBuild, activity, web, apart, unsent] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d), G.unsent(d)]);
+    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), auto: D.autoDeploys(d), commands: commands(rel) };
   },
   show: (rel, hash) => G.show(dir(rel), hash),
   report: (groups, period) => AI.report(groups, period, brain(), apiKey()),
@@ -448,10 +450,13 @@ const api = {
   async push(rel) { await G.push(dir(rel)); watchRun(rel); },
   pull: (rel) => G.pull(dir(rel)),
   abortMerge: (rel) => G.abortMerge(dir(rel)),
+  compareBranches: (rel, a, b) => B.compare(dir(rel), a, b),
+  async bring(rel, from, to, push) { const r = await B.bring(dir(rel), from, to, push); if (r.pushed) watchRun(rel, r.sha); return r; },
+  openMerge: (rel, from, to) => B.open(dir(rel), from, to),
   switchTo: (rel, b, create) => G.switchTo(dir(rel), b, create),
   moveChanges: (rel, files, name, create) => G.moveChanges(dir(rel), files, name, create),
   recover: (rel, hash) => G.recover(dir(rel), hash),
-  undo: (rel) => G.undo(dir(rel)),
+  undo: (rel, hashes) => G.undo(dir(rel), hashes),
 
   // Ejecuta un comando del proyecto y espera a que termine. La salida llega por el canal "job".
   async runJob(rel, id) {
@@ -611,6 +616,13 @@ const api = {
   },
 
   deploy: (rel, id) => ship(rel, id),
+  // Lo que llegaría al servidor si se desplegara ahora.
+  pending(rel, id) {
+    const env = envs(rel).find((e) => e.id === id);
+    if (!env) throw new AppError('Ese destino ya no existe.');
+    const last = (proj(rel).ships || []).find((x) => x.ok && x.commit && x.env === env.name && x.domain === env.domain);
+    return E.pending(dir(rel), env, last && last.commit);
+  },
 
   // ---------- despliegues programados ----------
   schedules: () => cfg.schedule || [],
