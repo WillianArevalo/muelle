@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.4.0", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "Commits y ramas con más control",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Convertir en cambios los commits que elijas, si todavía no los subiste, para pasarlos a otra rama."},
+      {"tipo": "nuevo", "texto": "Llevar cambios entre dos ramas, como main y dev, en cualquiera de las dos direcciones."},
+      {"tipo": "nuevo", "texto": "Ver cambios en Desplegar: los commits que le faltan al servidor, con sus archivos."},
+      {"tipo": "mejora", "texto": "El botón Desplegar tiene el mismo tamaño que los demás."}
+    ]
+  },
+  {
     "version": "1.3.0", "fecha": "2026-12-23", "por": "Will",
     "titulo": "Actualizaciones desde GitHub",
     "cambios": [
