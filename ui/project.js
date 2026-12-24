@@ -6,7 +6,7 @@ const ibtn = (icon, label, fn) => h('button.btn.sq', { onclick: fn, title: label
 
 function drawProject(p) {
   const it = proj(cur), d = p.data, s = d.status, busy = !!p.busy, todo = it.tasks.filter((t) => !t.done).length;
-  const branch = picker({ id: 'branch', label: 'Rama', icon: 'branch', disabled: busy, value: s.branch, opts: [...new Set([s.branch, ...d.branches])].map((b) => [b, b]), on: (b) => b !== s.branch && act('Cambiando de rama', () => call('switchTo', cur, b), `Estás en ${b}.`),
+  const branch = picker({ id: 'branch', label: 'Rama', icon: 'branch', disabled: busy, value: s.branch, opts: [...new Set([s.branch, ...d.branches])].map((b) => [b, b]), on: (b) => b !== s.branch && goBranch(b), tools: branchTools,
     extra: (q) => (d.branches.includes(q) ? null : { label: q ? `Crear rama "${q}"` : 'Crear rama nueva', do: () => newBranch(s.branch, q) }) });
   const tabs = [['sum', 'Resumen'], ['diff', 'Cambios', s.files.length], ['history', 'Commits'], ['ship', 'Desplegar'], ...(d.actions ? [['actions', 'GitHub Actions']] : []), ...(d.envs.length || d.sites.length ? [['server', 'Servidor']] : []), ['cmds', 'Comandos'], ['tasks', 'Pendientes', todo]];
   if ((p.tab === 'actions' && !d.actions) || (p.tab === 'server' && !d.envs.length && !d.sites.length)) p.tab = 'sum';
@@ -18,8 +18,21 @@ function drawProject(p) {
       h('div.group', ibtn('code', 'Abrir en VS Code', () => call('code', cur).catch(showError)), ibtn('term', 'Abrir terminal', () => call('terminal', cur).catch(showError)), ibtn('folder', 'Abrir carpeta', () => call('folder', cur)), d.web ? ibtn('github', 'Abrir en GitHub', () => call('web', cur).catch(showError)) : null)),
     h('div.tabs', { role: 'tablist' }, tabs.map(([k, t, n]) => h('button', { role: 'tab', id: 'tab-' + k, 'aria-selected': String(p.tab === k), onclick: () => setTab(k) }, t, n ? h('span.n', String(n)) : null))),
     s.merging ? h('div.note.bad', h('span.grow', s.conflict ? 'Hay conflictos por resolver. Ábrelos en VS Code, guarda y haz commit de todo.' : 'Hay una combinación a medias. Haz commit de todo para terminarla.'), h('button.link', { disabled: busy, onclick: () => act('Cancelando', (_, rel) => call('abortMerge', rel), 'Combinación cancelada.') }, 'Cancelar combinación')) : null,
-    p.tab === 'diff' ? apartNotes(p, busy) : p.tab === 'actions' ? flowNotes(p, busy) : null,
+    p.tab === 'diff' || d.apart.some((a) => a.branch === s.branch) ? apartNotes(p, busy) : null, p.tab === 'actions' ? flowNotes(p, busy) : null,
     pane(p, busy, it));
+}
+// Los archivos sin commit no son de ninguna rama: al cambiar, se pregunta si van contigo o se quedan.
+async function goBranch(b) {
+  const p = P[cur], s = p.data.status, n = s.files.length;
+  let how = 'switchTo';
+  if (n && !s.merging && s.branch !== '(detached)') {
+    const names = s.files.slice(0, 3).map((f) => f.path.split('/').pop()).join(', ') + (n > 3 ? ` y ${n - 3} más` : '');
+    how = await confirmBox(`Cambiar a ${b}`, [`Tienes ${plural(n, 'archivo', 'archivos')} sin commit: ${names}.`, `Si ${n === 1 ? 'lo dejas, se guarda' : 'los dejas, se guardan'} en ${s.branch} y al volver ${n === 1 ? 'lo' : 'los'} recuperas con un botón. Si ${n === 1 ? 'lo llevas, saldrá' : 'los llevas, saldrán'} en Cambios de ${b}.`],
+      [{ label: n === 1 ? 'Llevarlo conmigo' : 'Llevarlos conmigo', value: 'switchTo' }, { label: `Dejar en ${s.branch.length > 18 ? 'esta rama' : s.branch}`, value: 'leave', cls: '.pri' }]);
+    if (!how) return draw(); // la lista ya mostraba la otra rama
+  }
+  if (!(await act('Cambiando de rama', (_, rel) => call(how, rel, b)))) return;
+  toast(`Estás en ${b}.${how === 'leave' ? ` ${n === 1 ? 'El archivo quedó' : `Los ${n} archivos quedaron`} en ${s.branch}.` : n ? ` ${n === 1 ? 'El archivo vino' : `Los ${n} archivos vinieron`} contigo, sin commit.` : ''}`);
 }
 const hits = (p) => [...new Set(p.data.auto.filter((a) => a.branches.includes(p.data.status.branch)).map((a) => a.domain))].join(' y ');
 function setTab(k) { const p = P[cur]; p.tab = k; draw(); if (k === 'diff') loadDiff(); if (k === 'history') loadCommit(); if (k === 'actions') loadRuns(cur); if (k === 'server') loadServer(); }
@@ -93,7 +106,7 @@ function diffPane(p, busy) {
         picker({ id: 'kind', label: 'Tipo de commit', empty: 'Tipo de commit', disabled: busy, value: preOf(p.msg).type, wrap: true, wide: 400, opts: KINDS.map(([k, d]) => [k, k, d]), on: (t) => setKind(p, t), extra: (q) => (!q && preOf(p.msg).type ? { label: 'Quitar el tipo', icon: 'x', do: () => setKind(p, '') } : null) }),
         h('textarea', { id: 'msg', value: p.msg, disabled: busy, 'aria-label': 'Mensaje del commit', placeholder: 'Mensaje del commit. Si lo dejas vacío, lo escribe la IA.', oninput: (e) => { p.msg = e.target.value; $('#kind').set(preOf(p.msg).type); } }),
         web ? h('p.tip', `Al subir a ${s.branch} se actualiza solo ${web}.`) : null,
-        h('div.row', h('button.btn.pri', { disabled: noSel, onclick: () => doCommit(true) }, ic('up'), 'Commit y subir'), h('button.btn', { disabled: noSel, onclick: () => doCommit(false) }, 'Solo commit'), h('button.btn.sq', { disabled: noSel, onclick: genMessage, title: 'Escribir el mensaje con IA', 'aria-label': 'Escribir el mensaje con IA' }, ic('spark'))),
+        h('div.row.cta', h('button.btn.pri', { disabled: noSel, title: `Guarda en ${s.branch} y sube a GitHub`, onclick: () => doCommit(true) }, ic('up'), 'Commit y subir'), h('button.btn.only', { id: 'only', disabled: noSel, title: `Guarda en ${s.branch}, sin subir`, onclick: () => doCommit(false) }, h('span.cut', `Commit en ${s.branch}`)), h('button.btn.sq', { disabled: noSel, onclick: genMessage, title: 'Escribir el mensaje con IA', 'aria-label': 'Escribir el mensaje con IA' }, ic('spark'))),
         files.length ? h('div.links', h('button.link.withic', { disabled: noSel, onclick: reviewBox }, ic('shield'), 'Revisar cambios'), h('button.link.withic', { disabled: noSel || s.merging || sel.length < 2, onclick: () => splitBox().catch(showError) }, ic('layers'), 'Dividir en varios commits'), h('button.link.withic', { disabled: noSel || s.merging, onclick: moveBox }, ic('branch'), 'Pasar cambios a otra rama')) : null,
         p.busy ? h('p.hint', { role: 'status' }, p.busy + '…') : null)),
     h('section.right', { 'data-keep': 'diff' }, p.file ? [h('div.path.cut', p.file), h('pre.diff', { id: 'diff' }, p.diffFor === p.file ? p.diffLines.cloneNode(true) : '')] : h('p.none', 'Elige un archivo para ver qué cambió.')));

@@ -95,7 +95,14 @@ function reportBox(projects) {
 }
 
 // ---------- qué proyectos se ven ----------
-async function setProject(p, c) { Object.assign(p, c, c.hidden && { pinned: false }); drawList(); try { await call('setProject', p.rel, c); } catch (e) { showError(e); } }
+async function setProject(p, c) {
+  const put = (x) => { Object.assign(x, c, c.hidden && { pinned: false }); drawList(); };
+  put(p);
+  try { await call('setProject', p.rel, c); } catch (e) { return showError(e); }
+  // Si la lista se releyó mientras se guardaba, trae el valor de antes.
+  const now = list.find((x) => x.rel === p.rel);
+  if (now && now !== p) put(now);
+}
 async function hideMany(ps) {
   for (const p of ps) await setProject(p, { hidden: true });
   draw();

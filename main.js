@@ -15,8 +15,10 @@ const V = require('./lib/review');
 const E = require('./lib/entrega');
 const SV = require('./lib/server');
 const OC = require('./lib/opencode');
+const HB = require('./lib/github');
 const U = require('./lib/update');
 const B = require('./lib/ramas');
+const N = require('./lib/nombres');
 const { run, kill } = require('./lib/run');
 const { AppError } = G;
 
@@ -113,6 +115,7 @@ function cleanEnv(e, i) {
   };
 }
 
+function planned(rel, b) { if ((cfg.schedule || []).some((x) => x.rel === rel && x.branch === b)) throw new AppError(`Hay un despliegue programado con la rama ${b}. Quítalo primero en Desplegar.`); }
 // ---------- acciones que puede pedir la ventana ----------
 const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch, data);
 
@@ -453,7 +456,17 @@ const api = {
   compareBranches: (rel, a, b) => B.compare(dir(rel), a, b),
   async bring(rel, from, to, push) { const r = await B.bring(dir(rel), from, to, push); if (r.pushed) watchRun(rel, r.sha); return r; },
   openMerge: (rel, from, to) => B.open(dir(rel), from, to),
+  aboutBranch: (rel, b) => N.about(dir(rel), b),
+  async renameBranch(rel, from, to, cloud) {
+    planned(rel, from);
+    await N.rename(dir(rel), from, to, cloud);
+    // Los destinos que desplegaban esa rama siguen a la nueva.
+    if (cloud && (proj(rel).envs || []).some((e) => e.branch === from)) { proj(rel).envs = proj(rel).envs.map((e) => (e.branch === from ? { ...e, branch: to } : e)); save(); }
+  },
+  removeBranch(rel, b, where) { planned(rel, b); return N.remove(dir(rel), b, where); },
+  restoreBranch: (rel, b, at) => N.restore(dir(rel), b, at),
   switchTo: (rel, b, create) => G.switchTo(dir(rel), b, create),
+  leave: (rel, b) => G.leave(dir(rel), b),
   moveChanges: (rel, files, name, create) => G.moveChanges(dir(rel), files, name, create),
   recover: (rel, hash) => G.recover(dir(rel), hash),
   undo: (rel, hashes) => G.undo(dir(rel), hashes),
@@ -656,6 +669,19 @@ const api = {
     fs.writeFileSync(f, ['@echo off', 'chcp 65001 >nul', 'title Conectar GitHub', 'where gh >nul 2>nul', 'if errorlevel 1 (echo Instalando GitHub CLI... & winget install --id GitHub.cli -e & echo. & echo Cierra Muelle, vuelve a abrirla y presiona Conectar otra vez. & pause & exit)', 'gh auth login -h github.com -p https -w', 'echo.', 'echo Ya puedes cerrar esta ventana y volver a Muelle.', 'pause >nul', ''].join('\r\n'), 'utf8');
     const err = await shell.openPath(f);
     if (err) throw new AppError('No pude abrir la ventana para conectar GitHub.', err);
+  },
+
+  // ---------- cuenta de GitHub ----------
+  ghAccount: (year) => HB.account(year),
+  ghRepos: () => HB.repos(),
+  ghLocal: async () => ({ links: await HB.links(cfg.root, G.scan(cfg.root)), loose: HB.loose(cfg.root) }),
+  ghWeb(p) { if (!/^[\w.-]+(\/[\w.-]+)?$/.test(p)) throw new AppError('Esa dirección no es válida.'); return shell.openExternal(`https://github.com/${p}`); },
+  ghClone: (full, group) => HB.clone(cfg.root, full, group),
+  ghCheck: (rel) => HB.check(dir(rel)),
+  async ghPublish(rel, o) {
+    const d = known.has(rel) ? dir(rel) : HB.loose(cfg.root).includes(rel) ? path.join(cfg.root, rel) : null;
+    if (!d) throw new AppError('Ese proyecto ya no está en tu carpeta de trabajo.');
+    return HB.publish(d, o, (await HB.account()).login);
   },
 
   // ---------- iconos ----------
