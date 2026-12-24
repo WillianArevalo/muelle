@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.5.0", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "Tu cuenta de GitHub y ramas más claras",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Tu perfil de GitHub en Ajustes, con tus contribuciones por año."},
+      {"tipo": "nuevo", "texto": "Clonar tus repositorios y los de tus organizaciones, y ver cuáles faltan en tu PC."},
+      {"tipo": "nuevo", "texto": "Subir a GitHub un proyecto que solo está en tu PC, en la cuenta que elijas y sin claves ni dependencias."},
+      {"tipo": "nuevo", "texto": "Cambiar el nombre de una rama o eliminarla, en tu PC y en GitHub, con opción de deshacer al eliminar."},
+      {"tipo": "nuevo", "texto": "Al cambiar de rama con archivos sin commit, eliges si se quedan guardados o van contigo."},
+      {"tipo": "mejora", "texto": "Los proyectos se eligen en una cuadrícula en Ajustes, que marca los visibles, los ocultos y los fijados."},
+      {"tipo": "mejora", "texto": "El botón de commit dice en qué rama se guarda."},
+      {"tipo": "arreglo", "texto": "La lista de proyectos ya no muestra el estado anterior si se actualiza justo cuando guardas un cambio."}
+    ]
+  },
+  {
     "version": "1.4.0", "fecha": "2026-12-23", "por": "Will",
     "titulo": "Commits y ramas con más control",
     "cambios": [
