@@ -304,3 +304,15 @@ test('actualización desde GitHub: revisa, baja y verifica', async () => {
     info = { ...info, version: '../../x' }; await assert.rejects(U.check('1.3.0', '45.0.0'), /no es válido/);
   } finally { s.close(); s.closeAllConnections(); delete process.env.MUELLE_DATA; delete process.env.MUELLE_UPDATES; }
 });
+
+test('composer en un servidor sin proc_open', async () => {
+  const { d, o } = repo('srv-proc'), home = path.join(T, 'srv-proc-casa'), app = path.join(home, 'app'); fs.mkdirSync(home, { recursive: true });
+  w(d, 'artisan', ''); w(d, 'composer.lock', '1'); w(d, '.gitignore', 'bootstrap/cache\n'); await G.commit(d, (await G.status(d)).files, 'feat: uno'); await G.push(d); g(T, 'clone', '-q', o, app); server(home);
+  const php = (n) => w(home, 'bin/php', `#!/bin/bash\n[ "$1" = -r ] && { printf ${n}; exit 0; }\necho "php $*"\n`), cache = path.join(app, 'bootstrap/cache/packages.php');
+  w(home, 'bin/composer', '#!/bin/bash\n[ -f "$HOME/cfail" ] && exit 2\necho "composer $*"\n');
+  const env = { host: 'h', path: 'app', branch: 'main', steps: [{ label: 'c', cmd: 'composer install --no-dev', on: true }] };
+  const go = async () => { const ln = []; w(app, 'bootstrap/cache/packages.php', 'viejo'); await S.deploy(env, { onStep() {}, onLine: (l) => ln.push(l), onSpawn() {} }); return ln; };
+  php(1); let ln = await go(); assert.deepEqual(ln, ['composer install --no-dev']); assert.ok(fs.existsSync(cache));
+  php(0); ln = await go(); assert.deepEqual(ln.slice(1), ['composer install --no-dev --no-scripts', 'php artisan package:discover --ansi']); assert.ok(!fs.existsSync(cache));
+  w(home, 'cfail', ''); await assert.rejects(go()); assert.ok(fs.existsSync(cache)); // si no se instala, no se toca nada más
+});

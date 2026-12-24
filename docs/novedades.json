@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.5.2", "fecha": "2026-12-23", "por": "Will",
+    "titulo": "Respaldos que no se detienen",
+    "cambios": [
+      {"tipo": "arreglo", "texto": "El respaldo antes de migrar ya funciona en servidores cuya base de datos usa localhost. Antes el despliegue se detenía con \"Access denied\" aunque la contraseña fuera correcta."}
+    ]
+  },
+  {
     "version": "1.5.1", "fecha": "2026-12-23", "por": "Will",
     "titulo": "Libera los puertos ocupados",
     "cambios": [
