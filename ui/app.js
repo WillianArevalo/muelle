@@ -46,9 +46,10 @@ function projRow(p) {
       isUp(p.rel) ? h('i.light.ok', { title: 'Levantado' }) : null, b.ahead ? h('span.up', { title: `${b.ahead} sin subir` }, ic('up'), String(b.ahead)) : null, b.changes ? h('span.n', { title: plural(b.changes, 'archivo sin commit', 'archivos sin commit') }, String(b.changes)) : null),
     h('button.icon.more', { 'aria-label': `Opciones de ${p.name}`, title: 'Fijar, quitar, color…', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); projMenu(p, r.left, r.bottom + 4); } }, ic('dots')));
 }
+// En "Proyectos" van primero los que están corriendo; al detenerlos vuelven a su lugar.
 function drawList() {
   const q = $('#search').value.trim().toLowerCase(), nav = $('#projects'), top = nav.scrollTop;
-  const vis = list.filter((p) => !p.hidden), pins = vis.filter((p) => p.pinned), rest = vis.filter((p) => !p.pinned), hid = list.length - vis.length;
+  const vis = list.filter((p) => !p.hidden), pins = vis.filter((p) => p.pinned), rest = vis.filter((p) => !p.pinned).sort((a, b) => isUp(b.rel) - isUp(a.rel)), hid = list.length - vis.length;
   const found = q && list.filter((p) => p.rel.toLowerCase().includes(q)).sort((a, b) => a.hidden - b.hidden);
   $('#nav').replaceChildren(h('button.side-btn', { 'aria-current': String(onPanel()), onclick: home }, ic('panel'), 'Panel'), newsBtn());
   $('#foot').replaceChildren(...[updateBtn()].filter(Boolean), h('button.side-btn', { onclick: manage }, ic('list'), h('span.grow', 'Elegir proyectos'), hid ? h('small', plural(hid, 'oculto', 'ocultos')) : null), h('button.side-btn', { 'aria-current': String(!cur && view === 'settings'), onclick: () => settings().catch(showError) }, ic('gear'), 'Ajustes'));
