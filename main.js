@@ -17,6 +17,7 @@ const SV = require('./lib/server');
 const OC = require('./lib/opencode');
 const U = require('./lib/update');
 const B = require('./lib/ramas');
+const N = require('./lib/nombres');
 const { run, kill } = require('./lib/run');
 const { AppError } = G;
 
@@ -113,6 +114,7 @@ function cleanEnv(e, i) {
   };
 }
 
+function planned(rel, b) { if ((cfg.schedule || []).some((x) => x.rel === rel && x.branch === b)) throw new AppError(`Hay un despliegue programado con la rama ${b}. Quítalo primero en Desplegar.`); }
 // ---------- acciones que puede pedir la ventana ----------
 const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch, data);
 
@@ -453,6 +455,15 @@ const api = {
   compareBranches: (rel, a, b) => B.compare(dir(rel), a, b),
   async bring(rel, from, to, push) { const r = await B.bring(dir(rel), from, to, push); if (r.pushed) watchRun(rel, r.sha); return r; },
   openMerge: (rel, from, to) => B.open(dir(rel), from, to),
+  aboutBranch: (rel, b) => N.about(dir(rel), b),
+  async renameBranch(rel, from, to, cloud) {
+    planned(rel, from);
+    await N.rename(dir(rel), from, to, cloud);
+    // Los destinos que desplegaban esa rama siguen a la nueva.
+    if (cloud && (proj(rel).envs || []).some((e) => e.branch === from)) { proj(rel).envs = proj(rel).envs.map((e) => (e.branch === from ? { ...e, branch: to } : e)); save(); }
+  },
+  removeBranch(rel, b, where) { planned(rel, b); return N.remove(dir(rel), b, where); },
+  restoreBranch: (rel, b, at) => N.restore(dir(rel), b, at),
   switchTo: (rel, b, create) => G.switchTo(dir(rel), b, create),
   moveChanges: (rel, files, name, create) => G.moveChanges(dir(rel), files, name, create),
   recover: (rel, hash) => G.recover(dir(rel), hash),
