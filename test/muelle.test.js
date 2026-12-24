@@ -170,6 +170,10 @@ test('puertos: quién los usa y cuál sigue', () => {
   const q = new Map([P(50, 51, 'php.exe', 'php -S 127.0.0.1:1 C:\\Users\\a\\Documentos\\trabajo\\otro\\i.php'), P(51, 52, 'node.exe', 'node C:\\x\\asistente\\cli.js'), P(52, 1, 'cmd.exe', 'cmd.exe /c asistente')]);
   x = L.describe({ port: 1, pid: 50, host: '127.0.0.1' }, q, R, rels); assert.deepEqual([x.rel, x.top], ['otro', 50]);
   assert.equal(L.describe({ port: 1, pid: 99, host: '' }, procs, R, rels).top, 0);
+  // Levantado con una ruta corta: la carpeta sale de la ubicación del programa.
+  const py = 'venv\\Scripts\\python.exe -m uvicorn app.main:app --port 8001', v = new Map([P(60, 61, 'python3.11.exe', '"C:\\x\\python.exe" -m uvicorn app.main:app --port 8001'), P(61, 1, 'python.exe', py)]);
+  x = L.describe({ port: 8001, pid: 60, host: '127.0.0.1' }, v, R, rels); assert.deepEqual([x.rel, x.folder, x.top], [null, '', 61]); assert.match(x.cmd, /uvicorn/);
+  v.get(61).exe = R + '\\api-pagos\\venv\\Scripts\\python.exe'; x = L.describe({ port: 8001, pid: 60, host: '127.0.0.1' }, v, R, rels); assert.deepEqual([x.rel, x.top], ['api-pagos', 61]);
   assert.equal(L.freePort(new Set([8000, 8003]), new Set([8001, 8002])), 8004);
   assert.deepEqual(L.parseDevices('List of devices attached\nadb-11-Yr._adb-tls-connect._tcp device product:x model:SM_A55 device:a\nemulator-5554 offline\n').map((d) => [d.name, d.state, d.wifi, d.emulator]), [['SM A55', 'device', true, false], ['emulator-5554', 'offline', false, true]]);
 });

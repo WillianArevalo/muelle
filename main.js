@@ -498,7 +498,7 @@ const api = {
     const l = await L.scan(cfg.root, known);
     if (!l) return null;
     const own = new Map([...jobs].filter(([, j]) => j.p).map(([k, j]) => [j.p.pid, k]));
-    return l.map(({ pids, top, ...x }) => { const pid = pids.find((n) => own.has(n)), k = pid && own.get(pid); return { ...x, job: k || '', ...(k && { from: 'Muelle', rel: k.split('|')[0] || x.rel }) }; });
+    return l.map(({ pids, top, ...x }) => { const pid = pids.find((n) => own.has(n)), k = pid && own.get(pid); return { ...x, can: !!top && !x.service, job: k || '', ...(k && { from: 'Muelle', rel: k.split('|')[0] || x.rel }) }; });
   },
   recipe(rel) {
     const r = L.recipe(dir(rel)), v = proj(rel).local || {};
@@ -554,11 +554,12 @@ const api = {
     return { port: use, prep: !!(prep && r.prep.length), term: r.term, parts: on.map((p) => ({ id: 'local:' + p.id, label: p.label })) };
   },
   // Detiene un servidor de un proyecto aunque se haya levantado desde otra terminal.
-  async stopPort(port, pid) {
+  // Si no se reconoce de qué proyecto es, solo se detiene con `any`, que la ventana pide confirmar.
+  async stopPort(port, pid, any) {
     L.forget();
     const x = ((await L.scan(cfg.root, known)) || []).find((y) => y.port === port && y.pid === pid);
     if (!x) return;
-    if (!x.top || (!x.rel && !x.folder)) throw new AppError('Ese puerto no es de uno de tus proyectos, así que no lo detengo.');
+    if (!x.top || x.service || (!x.rel && !x.folder && any !== true)) throw new AppError('Ese puerto no es de uno de tus proyectos, así que no lo detengo.');
     const r = await run('taskkill', ['/pid', String(x.top), '/T', '/F'], { timeout: 15000 });
     if (r.code !== 0 && ((await L.listening()) || []).some((y) => y.port === port && y.pid === pid)) throw new AppError('Windows no dejó detener ese servidor.', r.err);
   },
