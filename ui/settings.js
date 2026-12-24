@@ -69,8 +69,8 @@ function setLookPane() {
       h('input', { type: 'text', id: 'fq', value: SET.q, placeholder: 'Buscar una fuente', 'aria-label': 'Buscar una fuente', oninput: (e) => { SET.q = e.target.value; draw(); } }),
       h('div.fonts', { 'data-keep': 'fonts' }, a.length ? [h('h3.day', SET.mono ? 'Recomendadas' : 'Incluidas en Muelle'), a.map(row)] : null, b.length ? [h('h3.day', 'Instaladas en tu PC'), b.map(row)] : null, !a.length && !b.length ? h('p.none', 'Ninguna fuente coincide.') : null)));
 }
-const setProjects = () => h('div.form', h('section.block', h('h2', 'Carpeta de trabajo'), h('div.row', h('span.grow.cut', { title: cfg.root }, cfg.root || 'Sin elegir'), h('button.btn', { onclick: pickRoot }, 'Cambiar'))),
-  h('section.block', h('h2', 'Qué proyectos se ven'), h('p.hint', `Se muestran ${list.filter((p) => !p.hidden).length} de ${list.length}.`), h('div', h('button.btn', { onclick: manage }, 'Elegir proyectos'))),
+const setProjects = () => h('div', h('section.block.slim', h('h2', 'Carpeta de trabajo'), h('div.row', h('span.grow.cut', { title: cfg.root }, cfg.root || 'Sin elegir'), h('button.btn', { onclick: pickRoot }, 'Cambiar'))),
+  projGrid(),
   h('section.block', h('h2', 'Iconos'), h('p.hint', 'Busca el logo o favicon de cada proyecto que todavía no tenga icono.'), h('div', h('button.btn', { onclick: async (e) => { e.target.disabled = true; await autoIcons(); } }, 'Buscar iconos automáticamente'))));
 const saveRow = () => h('div.row', h('button.btn.pri', { onclick: async () => { try { cfg = await call('saveConfig', SET.c); SET.c.ai = aiDraft(); SET.out = ''; draw(); toast('Ajustes guardados.'); } catch (e) { SET.out = e.message; draw(); } } }, 'Guardar'), h('p.hint', { role: 'status' }, SET.out));
 const setServer = () => { const c = SET.c; return h('div.form', h('section.block', h('h2', 'Servidor habitual'), h('p.hint', 'Se usa en los proyectos donde no hayas elegido otro.'),
