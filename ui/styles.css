@@ -81,6 +81,12 @@ input[type=checkbox]::before { content: ""; width: 14px; height: 14px; backgroun
 .head { display: flex; align-items: flex-end; gap: 10px; } .lead { color: var(--mute); font-size: 15.5px; margin-top: 4px; }
 .block { display: flex; flex-direction: column; gap: 8px; } .block + .block, .log + .block { margin-top: 30px; } .sec-h { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .split { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(270px, 1fr); gap: 44px; }
+.slim { max-width: 620px; } .filters2 { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; } .filters2 input { flex: 1 1 200px; max-width: 320px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 10px; } .card { position: relative; display: grid; border-radius: 8px; }
+.face-b { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 118px; padding: 24px 10px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); text-align: center; font-weight: 580; line-height: 1.25; } .face-b:hover { background: var(--hover); } .face-b .tile { margin-bottom: 5px; } .face-b > span:not(.tile) { overflow-wrap: anywhere; } .face-b small { max-width: 100%; font-weight: 400; }
+.mark { position: absolute; top: 7px; right: 7px; display: grid; pointer-events: none; color: var(--ok); } .mark .ic { width: 20px; height: 20px; } .card.pin .mark { color: var(--ink); } .card.pin .mark .ic { fill: currentColor; } .card.no .mark { color: var(--mute); }
+.card.no .face-b { opacity: .45; background: none; border-style: dashed; } .card.no .face-b:is(:hover, :focus-visible) { opacity: .85; }
+.pinb { position: absolute; top: 4px; left: 4px; opacity: 0; } .card:hover .pinb, .pinb:focus-visible { opacity: 1; }
 .rows { display: flex; flex-direction: column; } .work { display: flex; align-items: center; gap: 12px; padding: 8px 10px; margin: 0 -10px; border-radius: 6px; } button.work:hover, label.work:hover { background: var(--hover); }
 
 /* patio */
