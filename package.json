@@ -7,7 +7,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/muelle.test.js",
+    "test": "node --test \"test/*.test.js\"",
     "build": "electron-builder --win"
   },
   "devDependencies": {
