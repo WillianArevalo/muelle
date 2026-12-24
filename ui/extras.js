@@ -59,7 +59,7 @@ function moveBox() {
     await act('Pasando los cambios', async (q, rel) => {
       const r = await call('moveChanges', rel, sel, to, create);
       q.off.clear(); q.on.clear(); q.file = null;
-      toast(`Los cambios ahora están en ${to}.${r.apart ? ` ${plural(r.apart, 'archivo quedó apartado', 'archivos quedaron apartados')} de ${s.branch}.` : ''}`);
+      toast(`Estás en ${to} con los cambios. Haz commit para que se queden ahí.${r.apart ? ` ${plural(r.apart, 'archivo quedó apartado', 'archivos quedaron apartados')} de ${s.branch}.` : ''}`);
     });
   };
   name.addEventListener('keydown', (e) => e.key === 'Enter' && go());
@@ -70,7 +70,7 @@ function moveBox() {
     (create ? name : pick).focus();
   };
   dialog('Pasar cambios a otra rama', [
-    h('p', `${plural(sel.length, 'archivo marcado pasará', 'archivos marcados pasarán')} de ${s.branch} a la otra rama, sin commit, y te quedarás en ella.`), box,
+    h('p', `${plural(sel.length, 'archivo marcado pasará', 'archivos marcados pasarán')} de ${s.branch} a la otra rama, sin commit, y te quedarás en ella. Haz el commit ahí antes de volver a ${s.branch}.`), box,
     rest ? h('p.hint', `${plural(rest, 'archivo sin marcar no pasa: queda apartado y lo recuperas', 'archivos sin marcar no pasan: quedan apartados y los recuperas')} con un botón cuando vuelvas a ${s.branch}.`) : null, out,
   ], [h('div.grow'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cancelar'), h('button.btn.pri', { type: 'button', onclick: go }, 'Pasar cambios')], true);
   paint();
@@ -210,7 +210,7 @@ async function planBox() {
     const { tip, branch, changes } = info;
     what.replaceChildren(...[
       h('p', tip ? tip.pushed ? `La rama ${branch} ya está en GitHub. A esa hora se desplegará lo que tenga.` : `A esa hora se subirá ${branch} hasta este commit: "${tip.subject}". Lo que hagas después no se incluye, salvo que lo subas tú antes.` : `A esa hora se desplegará lo que haya en GitHub en la rama ${branch}.`),
-      changes ? h('p.tip', `Tienes ${plural(changes, 'archivo', 'archivos')} sin commit que no se incluirán. Si los quieres, haz primero "Solo commit".`) : null,
+      changes ? h('p.tip', `Tienes ${plural(changes, 'archivo', 'archivos')} sin commit que no se incluirán. Si los quieres, haz primero el commit.`) : null,
       web && id !== 'github' && branch === p.data.status.branch && tip && !tip.pushed ? h('p.tip', `Al subir, GitHub Actions también actualizará ${web}.`) : null].filter(Boolean));
   };
   const sel = picker({ label: 'Destino', value: id, opts, on: (v) => { id = v; out.textContent = ''; read(); } });
