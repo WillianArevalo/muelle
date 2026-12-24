@@ -6,7 +6,7 @@ const ibtn = (icon, label, fn) => h('button.btn.sq', { onclick: fn, title: label
 
 function drawProject(p) {
   const it = proj(cur), d = p.data, s = d.status, busy = !!p.busy, todo = it.tasks.filter((t) => !t.done).length;
-  const branch = picker({ id: 'branch', label: 'Rama', icon: 'branch', disabled: busy, value: s.branch, opts: [...new Set([s.branch, ...d.branches])].map((b) => [b, b]), on: (b) => b !== s.branch && act('Cambiando de rama', () => call('switchTo', cur, b), `Estás en ${b}.`),
+  const branch = picker({ id: 'branch', label: 'Rama', icon: 'branch', disabled: busy, value: s.branch, opts: [...new Set([s.branch, ...d.branches])].map((b) => [b, b]), on: (b) => b !== s.branch && act('Cambiando de rama', () => call('switchTo', cur, b), `Estás en ${b}.`), tools: branchTools,
     extra: (q) => (d.branches.includes(q) ? null : { label: q ? `Crear rama "${q}"` : 'Crear rama nueva', do: () => newBranch(s.branch, q) }) });
   const tabs = [['sum', 'Resumen'], ['diff', 'Cambios', s.files.length], ['history', 'Commits'], ['ship', 'Desplegar'], ...(d.actions ? [['actions', 'GitHub Actions']] : []), ...(d.envs.length || d.sites.length ? [['server', 'Servidor']] : []), ['cmds', 'Comandos'], ['tasks', 'Pendientes', todo]];
   if ((p.tab === 'actions' && !d.actions) || (p.tab === 'server' && !d.envs.length && !d.sites.length)) p.tab = 'sum';

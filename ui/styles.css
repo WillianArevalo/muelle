@@ -171,6 +171,8 @@ dialog { width: min(700px, 92vw); max-height: 88vh; padding: 0; border: 1px soli
 .help code { font: 12.5px var(--mono); background: var(--pick); border-radius: 4px; padding: 1px 5px; }
 
 /* ---------- errores, servidor, sitios y grupos ---------- */
+.optn .tools { display: flex; gap: 2px; margin: -4px 0; visibility: hidden; } .optn.at .tools { visibility: visible; }
+.btn.danger { background: #B4291F; border-color: #B4291F; color: #FFF; } .btn.danger:hover:not(:disabled) { background: #9C2219; } .lost { display: grid; gap: 4px; padding: 10px 14px; border-radius: 6px; background: var(--bad-bg); } .lost .stat { margin: 0; }
 .sides { display: grid; gap: 22px; } .side { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); } .side h3 { font-size: 16px; }
 .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .tip.calm { background: color-mix(in srgb, var(--ok) 12%, transparent); }
