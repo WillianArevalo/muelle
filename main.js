@@ -9,6 +9,7 @@ const S = require('./lib/ssh');
 const AI = require('./lib/ai');
 const GH = require('./lib/actions');
 const L = require('./lib/local');
+const C = require('./lib/celulares');
 const R = require('./lib/repair');
 const W = require('./lib/workflow');
 const V = require('./lib/review');
@@ -476,7 +477,7 @@ const api = {
     const key = rel + '|' + id, c = ready.get(key) || (rel ? commands(rel) : []).find((x) => x.id === id);
     if (!c) throw new AppError('Ese comando ya no existe.');
     if (jobs.has(key)) throw new AppError('Ese comando ya está corriendo.');
-    const cwd = place(rel), job = { p: null, stopped: false };
+    const cwd = place(rel), job = { p: null, stopped: false, flutter: /\bflutter\s+run\b/.test(c.cmd) };
     jobs.set(key, job);
     let tail = '';
     const r = await run(c.cmd, [], {
@@ -503,7 +504,7 @@ const api = {
   recipe(rel) {
     const r = L.recipe(dir(rel)), v = proj(rel).local || {};
     const parts = r.parts.map((p) => { const m = (v.parts || []).find((x) => x.id === p.id); return { ...p, base: p.cmd, ...(m && { on: m.on, cmd: m.cmd || p.cmd }) }; });
-    return { ...r, saved: !!v.done, parts: [...parts, ...(v.parts || []).filter((x) => x.own)], port: v.port || null, term: !!v.term, device: v.device || '', vals: v.vals || {} };
+    return { ...r, saved: !!v.done, parts: [...parts, ...(v.parts || []).filter((x) => x.own)], port: v.port || null, term: !!v.term, target: v.target || '', vals: v.vals || {} };
   },
   fixedPorts: () => fixed(),
   setPort(rel, port) {
@@ -520,7 +521,8 @@ const api = {
     const parts = c.parts.slice(0, 20).map((p) => { const b = base.find((x) => x.id === p.id), cmd = one(p.cmd); return b ? { id: b.id, on: !!p.on, ...(cmd && cmd !== b.cmd && { cmd }) } : { id: /^x\w+$/.test(p.id) ? p.id : 'x' + Date.now().toString(36), own: true, on: !!p.on, label: one(p.label).slice(0, 40) || cmd.slice(0, 24), cmd }; }).filter((p) => !p.own || p.cmd);
     const vals = {};
     for (const [k, v] of Object.entries(c.vals || {})) { if (!/^\w+$/.test(k)) continue; if (/["&|<>^%\r\n]/.test(v)) throw new AppError(`El valor de ${k} no puede llevar comillas ni los símbolos & | < > ^ %.`); if (String(v).trim()) vals[k] = String(v).trim().slice(0, 300); }
-    proj(rel).local = { done: true, port: c.port ? +c.port : null, term: !!c.term, device: one(c.device), vals, parts };
+    const was = proj(rel).local || {};
+    proj(rel).local = { done: true, port: c.port ? +c.port : null, term: !!c.term, target: one(c.target), vals, parts, ...(was.last && { last: was.last }) };
     save();
   },
   // Deja listos los comandos con su puerto. Si el puerto está ocupado no hace nada y dice por quién.
@@ -538,11 +540,13 @@ const api = {
       if (used.has(use)) { const who = ((await api.ports()) || []).find((x) => x.port === use); return { busy: { port: use, free: L.freePort(used, res), who: who || null } }; }
       claimed.set(rel, use); setTimeout(() => { if (claimed.get(rel) === use) claimed.delete(rel); }, 15000);
     }
-    let dev = device || r.device;
+    let dev = device;
     if (r.phone) {
       if (!dev) throw new AppError('Elige en qué dispositivo abrir la app.');
       if (dev.startsWith('avd:')) { dev = await L.bootAvd(dev.slice(4)); if (!dev) throw new AppError('El emulador no terminó de encender. Vuelve a intentarlo.'); }
       if (!/^[\w.:-]+$/.test(dev)) throw new AppError('Ese dispositivo no es válido.');
+      const x = (await api.devices()).list.find((y) => y.id === dev);
+      if (x && !x.emulator) { (proj(rel).local ||= { parts: [] }).last = x.key; save(); }
     }
     const defs = r.phone ? Object.entries(r.vals).map(([k, v]) => ` "--dart-define=${k}=${v}"`).join('') : '';
     // Si la app apunta a esta PC, el celular necesita un puente para llegar a ese puerto.
@@ -577,11 +581,37 @@ const api = {
     if (!toolSet) { const where = async (x) => (await run(process.platform === 'win32' ? 'where' : 'which', [x], { timeout: 8000 })).code === 0; const [scrcpy, ngrok, adb] = await Promise.all(['scrcpy', 'ngrok', 'adb'].map(where)); toolSet = { scrcpy, ngrok, adb }; }
     return { ...toolSet, own: cfg.tools || [] };
   },
-  devices: () => L.devices(),
-  async adbConnect(addr) {
-    if (!/^[\w.-]+:\d{2,5}$/.test(addr)) throw new AppError('Escribe la IP y el puerto que muestra el celular, por ejemplo 192.168.1.56:37607.');
-    const r = await L.adb(['connect', addr]), t = (r.out + r.err).trim();
-    if (!/connected to/i.test(t) || /cannot|failed|unable/i.test(t)) throw new AppError('No pude conectar con el celular. Revisa que la depuración inalámbrica esté activada y que el puerto sea el actual.', t);
+  // Celulares conectados y guardados. Los que se conectan por WiFi quedan guardados con su IP.
+  async devices() {
+    const d = await C.devices();
+    if (C.remember((cfg.phones ||= []), d.list)) save();
+    return { ...d, saved: cfg.phones.map((p) => ({ ...p, on: d.list.some((x) => x.state === 'device' && (x.key === p.serial || x.id.startsWith(p.ip + ':'))) })) };
+  },
+  phoneServices: () => C.services(),
+  async phoneConnect(addr) { const id = await C.connect(addr); await api.devices(); return id; },
+  async phonePair(addr, code) {
+    const r = await C.pair(addr, code), l = (cfg.phones ||= []);
+    if (!l.some((p) => p.ip === r.ip || (r.serial && p.serial === r.serial))) { l.push({ id: r.serial || r.ip, name: 'Celular', ip: r.ip, port: null, serial: r.serial }); save(); }
+    await api.devices(); return r;
+  },
+  async phoneWake(id) { const got = await C.wake((cfg.phones || []).filter((p) => !id || p.id === id)); await api.devices(); return got; },
+  async phoneOff(id) { if (!/^[\w.:-]+$/.test(id)) throw new AppError('Ese celular no es válido.'); await L.adb(['disconnect', id]); },
+  phoneForget(id) { cfg.phones = (cfg.phones || []).filter((p) => p.id !== id); save(); },
+  // Decide dónde abrir la app: lo elegido para el proyecto, el celular por WiFi, uno guardado que responda o un emulador ya encendido.
+  async flutterTarget(rel) {
+    const r = api.recipe(rel), v = proj(rel).local || {}, want = r.target;
+    if (/^(windows|chrome|avd:)/.test(want)) return { id: want, name: want === 'windows' ? 'Windows' : want === 'chrome' ? 'Chrome' : want.slice(4).replace(/_/g, ' ') };
+    let d = await api.devices(), x = C.choose(d.list, want, v.last);
+    if (!x && !d.list.some((y) => y.state === 'device' && !y.emulator) && d.saved.length) { await api.phoneWake(); d = await api.devices(); x = C.choose(d.list, want, v.last); }
+    if (!x && !want) { const e = d.list.filter((y) => y.state === 'device'); if (e.length === 1) x = e[0]; }
+    return x ? { id: x.id, name: x.name } : { ask: true };
+  },
+  setTarget(rel, target) { dir(rel); (proj(rel).local ||= { parts: [] }).target = String(target || '').slice(0, 120); save(); },
+  // Muestra en el explorador lo que se acaba de compilar.
+  showBuilt(rel, file) {
+    const d = dir(rel), f = path.resolve(d, String(file)), base = path.join(d, 'build') + path.sep;
+    if (!f.startsWith(base) || !fs.existsSync(f)) throw new AppError('Ese archivo ya no está en la carpeta build.');
+    shell.showItemInFolder(f);
   },
   prepareTool(kind, arg) {
     let id, label, cmd, rel = '';
@@ -604,7 +634,13 @@ const api = {
     const p = spawn('wt.exe', ['ssh', host], { stdio: 'ignore' });
     p.on('error', () => spawn('cmd.exe', ['/c', 'start', 'ssh', host], { stdio: 'ignore', windowsHide: true }).on('error', console.error));
   },
-  stopJob(rel, id) { const j = jobs.get(rel + '|' + id); if (j && j.p) { j.stopped = true; kill(j.p); } },
+  stopJob(rel, id) {
+    const k = rel + '|' + id, j = jobs.get(k); if (!j || !j.p) return;
+    j.stopped = true;
+    if (!j.flutter) return kill(j.p);
+    j.p.stdin.write('q'); // así Flutter también cierra la app en el celular
+    setTimeout(() => { if (jobs.get(k) === j) kill(j.p); }, 2500);
+  },
   addCommand(rel, label, cmd) {
     dir(rel);
     cmd = String(cmd || '').trim().slice(0, 1000);
