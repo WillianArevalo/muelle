@@ -1,6 +1,8 @@
 'use strict';
 // Tabler Icons 3.61.0 (https://tabler.io/icons), licencia MIT: ver icons-LICENCIA.txt. Trazos originales de los iconos "outline".
 const ICON = {
+  bolt: 'M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11', // bolt
+  again: 'M4.05 11a8 8 0 1 1 .5 4m-.5 5v-5h5', // rotate-clockwise
   merge: 'M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M15 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M7 8l0 8 M7 8a4 4 0 0 0 4 4h4', // git-merge
   news: 'M18 8a3 3 0 0 1 0 6 M10 8v11a1 1 0 0 1 -1 1h-1a1 1 0 0 1 -1 -1v-5 M12 8l4.524 -3.77a.9 .9 0 0 1 1.476 .692v12.156a.9 .9 0 0 1 -1.476 .692l-4.524 -3.77h-8a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h8', // speakerphone
   send: 'M10 14l11 -11 M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5', // send
