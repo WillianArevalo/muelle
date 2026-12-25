@@ -3,9 +3,9 @@
 const L = { ports: null, groups: [], fixed: [], tools: null, wait: {} };
 const key = (rel, id) => `${rel}|${id}`;
 const isLocal = (j) => /^(local|libre|tool|ngrok|scrcpy):/.test(j.id || '');
-const upJobs = (rel) => Object.values(J).filter((j) => j.rel === rel && j.on && /^local:/.test(j.id || ''));
+const upJobs = (rel) => Object.values(J).filter((j) => j.rel === rel && j.on && (/^local:/.test(j.id || '') || isFl(j)));
 const portsOf = (rel) => (L.ports || []).filter((x) => x.rel === rel && x.kind && x.kind !== 'ngrok');
-const webOf = (rel) => { const l = portsOf(rel); return l.find((x) => x.kind !== 'Vite') || (upJobs(rel).some((j) => j.id === 'local:web' && !l.length) ? null : l[0]); };
+const webOf = (rel) => { const l = portsOf(rel).filter((x) => x.kind !== 'Flutter'); return l.find((x) => x.kind !== 'Vite') || (upJobs(rel).some((j) => j.id === 'local:web' && !l.length) ? null : l[0]); };
 const isUp = (rel) => upJobs(rel).length > 0 || portsOf(rel).length > 0;
 
 async function readPorts() {
@@ -22,8 +22,8 @@ let tock = 0, hurry = 0;
 setInterval(() => { if (++tock % 4 === 0 ? !document.hidden : Object.keys(L.wait).length || Date.now() < hurry) readPorts(); }, 1000);
 
 // ---------- ejecutar ----------
-async function launch(rel, id, label) {
-  const k = key(rel, id), j = (J[k] = { log: '', on: true, label, rel, id, at: Date.now() });
+async function launch(rel, id, label, dev) {
+  const k = key(rel, id), j = (J[k] = { log: '', on: true, label, rel, id, at: Date.now(), dev });
   paintRuns();
   try { j.stopped = !!(await call('runJob', rel, id)).stopped; j.ok = true; } catch (e) { j.ok = false; if (!j.log) j.log = e.detail || e.message; if (/^local:/.test(id)) delete L.wait[rel]; if (id !== 'local:prep') toast(`${rel ? nameOf(rel) + ': ' : ''}${e.message}`, { bad: true, label: 'Ver qué pasó', action: () => openRun(k) }); }
   j.on = false; paintRuns(); readPorts();
@@ -39,8 +39,8 @@ async function up(rel, opt = {}) {
   L.busy = rel;
   try {
     const r = await call('recipe', rel);
+    if (r.phone && r.parts.some((p) => p.on)) return await flUp(rel, opt);
     if (!r.saved || !r.parts.some((p) => p.on)) return upBox(rel);
-    if (r.phone && !opt.device) { const d = await call('devices'); if (!['windows', 'chrome'].includes(r.device) && !d.list.some((y) => y.id === r.device && y.state === 'device')) return upBox(rel); }
     await begin(rel, opt);
   } catch (e) { showError(e); } finally { L.busy = null; drawUp(); }
 }
@@ -50,9 +50,9 @@ async function begin(rel, opt) {
   if (x.busy) return busyBox(rel, x.busy, opt);
   if (x.prep && !(await launch(rel, 'local:prep', 'Instalar dependencias'))) return toast(`${nameOf(rel)}: no se pudieron instalar las dependencias.`, { bad: true, label: 'Ver qué pasó', action: () => openRun(key(rel, 'local:prep')) });
   if (x.port) L.wait[rel] = x.port;
-  for (const p of x.parts) launch(rel, p.id, p.label);
+  for (const p of x.parts) launch(rel, p.id, p.label, p.id === 'local:app' ? opt.name || opt.device : '');
   if (x.term) call('terminal', rel).catch(showError);
-  toast(`Levantando ${nameOf(rel)}${x.port ? ` en el puerto ${x.port}` : ''}…`);
+  toast(`Levantando ${nameOf(rel)}${x.port ? ` en el puerto ${x.port}` : opt.name ? ` en ${opt.name}` : ''}…`);
   hurry = Date.now() + 15000;
 }
 async function busyBox(rel, b, opt) {
@@ -63,7 +63,7 @@ async function busyBox(rel, b, opt) {
 }
 const stopOne = (x, any) => (x.job ? call('stopJob', ...split(x.job)) : call('stopPort', x.port, x.pid, any));
 // Servidores que nadie reclama: no se sabe de qué proyecto son, pero ocupan un puerto.
-const isOdd = (x) => x.can && !x.rel && !x.folder && !x.job && x.kind !== 'ngrok';
+const isOdd = (x) => x.can && !x.build && !x.rel && !x.folder && !x.job && x.kind !== 'ngrok';
 async function stopOdd(x) {
   if (!(await confirmBox(`Detener ${x.name}`, [`Ocupa el puerto ${x.port}${x.from ? `, desde ${x.from}` : ''}. No reconozco de qué proyecto es, así que revisa que no lo necesites.`, `Su comando: ${x.cmd}`], [{ label: 'Detener', value: 1, cls: '.pri' }]))) return;
   try { await stopOne(x, true); toast(`El puerto ${x.port} quedó libre.`); } catch (e) { showError(e); }
@@ -82,7 +82,7 @@ async function down(rel) {
 // ---------- ventana: qué levantar ----------
 const check = (label, on, set, small) => h('label.opt', h('input', { type: 'checkbox', checked: on, onchange: (e) => set(e.target.checked) }), h('span', label, small ? h('small', small) : null));
 async function upBox(rel, onlySave) {
-  const r = await call('recipe', rel), it = proj(rel), c = { port: r.port, term: r.term, device: r.device, vals: { ...r.vals }, parts: r.parts.map((p) => ({ ...p })) };
+  const r = await call('recipe', rel), it = proj(rel), c = { port: r.port, term: r.term, target: r.target, vals: { ...r.vals }, parts: r.parts.map((p) => ({ ...p })) };
   if (!c.parts.length) c.parts.push({ id: '', own: true, on: true, label: 'Servidor', cmd: '' });
   let prep = r.prep.length > 0, once = '';
   const parts = h('div.dlg-steps'), out = h('p.err', { role: 'alert' }), need = () => c.parts.some((p) => p.on && (p.cmd || p.base || '').includes('{puerto}'));
@@ -94,13 +94,13 @@ async function upBox(rel, onlySave) {
     p.own ? h('button.btn.sq', { type: 'button', title: 'Quitar', 'aria-label': `Quitar ${p.label}`, onclick: () => { c.parts.splice(i, 1); drawParts(); } }, ic('x')) : p.cmd !== p.base ? h('button.btn.sq', { type: 'button', title: 'Volver al comando original', 'aria-label': 'Volver al comando original', onclick: () => { p.cmd = p.base; drawParts(); } }, ic('sync')) : h('span')))); drawPort(); };
   drawParts();
   const save = async () => { await call('saveLocal', rel, c); L.fixed = await call('fixedPorts'); drawDock(); };
-  const go = async (run) => { out.textContent = ''; try { if (r.phone && run && !c.device) throw new Error('Elige en qué dispositivo abrir la app.'); if (c.port === 0) throw new Error('Escribe el puerto fijo.'); await save(); closeDlg(); if (run) await begin(rel, { prep, ...(once && !c.port && { port: +once }), ...(r.phone && { device: c.device }) }); } catch (e) { if ($('#dlg').open) out.textContent = e.message; else showError(e); } };
+  const go = async (run) => { out.textContent = ''; try { if (c.port === 0) throw new Error('Escribe el puerto fijo.'); await save(); closeDlg(); if (run) await (r.phone ? flUp(rel, { prep }) : begin(rel, { prep, ...(once && !c.port && { port: +once }) })); } catch (e) { if ($('#dlg').open) out.textContent = e.message; else showError(e); } };
   const devBox = h('div.fld');
   if (r.phone) {
     const fill = async () => {
-      const d = await call('devices').catch(() => ({ list: [], avds: [] })), opts = [...d.list.map((x) => [x.id, x.name, x.state !== 'device' ? 'sin autorizar o desconectado' : x.emulator ? 'emulador encendido' : x.wifi ? 'por WiFi' : 'por USB']), ...d.avds.map((x) => ['avd:' + x, x.replace(/_/g, ' '), 'emulador, se enciende solo']), ...(r.windows ? [['windows', 'Windows', 'como app de escritorio']] : []), ...(r.web ? [['chrome', 'Chrome', 'como página web']] : [])];
-      if (!opts.some(([v]) => v === c.device)) c.device = d.list.find((x) => x.state === 'device')?.id || '';
-      devBox.replaceChildren(h('span', 'Dispositivo'), h('div.row', picker({ label: 'Dispositivo', value: c.device, opts, on: (v) => { c.device = v; }, empty: 'Elige un dispositivo', cls: '.grow' }), h('button.btn', { type: 'button', onclick: fill }, ic('sync'), 'Buscar')));
+      const d = await call('devices').catch(() => ({ list: [], avds: [] })), opts = [['', 'Automático', 'el celular conectado por WiFi; si no hay ninguno, te pregunta'], ...d.list.map((x) => [x.key, x.name, x.state !== 'device' ? 'sin autorizar o desconectado' : x.emulator ? 'emulador encendido' : x.wifi ? 'por WiFi' : 'por USB']), ...d.avds.map((x) => ['avd:' + x, x.replace(/_/g, ' '), 'emulador, se enciende solo']), ...(r.windows ? [['windows', 'Windows', 'como app de escritorio']] : []), ...(r.web ? [['chrome', 'Chrome', 'como página web']] : [])];
+      if (c.target && !opts.some(([v]) => v === c.target)) opts.push([c.target, ((d.saved || []).find((x) => x.serial === c.target) || { name: c.target }).name, 'no está conectado']);
+      devBox.replaceChildren(h('span', 'Dispositivo'), h('div.row', picker({ label: 'Dispositivo', value: c.target, opts, on: (v) => { c.target = v; }, cls: '.grow' }), h('button.btn', { type: 'button', onclick: fill }, ic('sync'), 'Buscar')));
     };
     devBox.replaceChildren(h('span', 'Dispositivo'), h('p.hint', 'Buscando celulares y emuladores…')); fill();
   }
@@ -117,6 +117,7 @@ async function upBox(rel, onlySave) {
 // ---------- botón en el encabezado del proyecto ----------
 function upButton(rel) {
   const x = webOf(rel), on = isUp(rel);
+  if (flJob(rel)) return h('div.group', { id: 'up' }, flKeys(flJob(rel)), h('button.btn.sq', { title: 'Detener', 'aria-label': 'Detener', onclick: () => down(rel) }, ic('stop')));
   return h('div.group', { id: 'up' }, on ? [x ? h('button.btn.on', { onclick: () => call('local', x.url), title: `Abrir ${x.url}` }, ic('web'), `Abrir :${x.port}`) : h('button.btn.on', { onclick: () => (upJobs(rel)[0] ? openRun(key(rel, upJobs(rel)[0].id)) : null) }, L.wait[rel] ? 'Levantando…' : 'Corriendo'), h('button.btn.sq', { title: 'Detener', 'aria-label': 'Detener', onclick: () => down(rel) }, ic('stop'))]
     : [h('button.btn', { onclick: () => up(rel), disabled: L.busy === rel, title: 'Ctrl + Shift + S' }, ic('play'), 'Levantar'), h('button.btn.sq', { title: 'Cómo se levanta', 'aria-label': 'Cómo se levanta', onclick: () => upBox(rel, true).catch(showError) }, ic('tune'))]);
 }
@@ -131,11 +132,11 @@ function moor(name, mark, sub, acts, ports, open) {
   return h('div.moor', h('div.moor-h', h('button.moor-n', { onclick: open, disabled: !open, title: open ? `Ir a ${name}` : name }, mark, h('span.grow', h('b.cut', name), h('small.cut', sub))), acts), h('div.ports', ports));
 }
 function dockProject(rel) {
-  const it = proj(rel), l = portsOf(rel).sort((a, b) => (a.kind === 'Vite') - (b.kind === 'Vite') || a.port - b.port), jobs = upJobs(rel), idle = jobs.filter((j) => !l.some((x) => x.job === key(rel, j.id)));
+  const it = proj(rel), fl = flJob(rel), l = portsOf(rel).filter((x) => x.kind !== 'Flutter').sort((a, b) => (a.kind === 'Vite') - (b.kind === 'Vite') || a.port - b.port), jobs = upJobs(rel), idle = jobs.filter((j) => j !== fl && !l.some((x) => x.job === key(rel, j.id)));
   const busy = L.wait[rel] || idle.some((j) => j.id === 'local:prep');
-  return moor(it ? it.name : rel, it ? tile(it) : null, busy ? (idle.some((j) => j.id === 'local:prep') ? 'Instalando dependencias…' : 'Levantando…') : l.length ? fromText(l) : 'Desde Muelle',
+  return moor(it ? it.name : rel, it ? tile(it) : null, busy ? (idle.some((j) => j.id === 'local:prep') ? 'Instalando dependencias…' : 'Levantando…') : fl ? flText(fl) : l.length ? fromText(l) : isUp(rel) && !jobs.length ? fromText(portsOf(rel)) : 'Desde Muelle',
     [jobs.length ? h('button.icon', { title: 'Ver lo que responde', 'aria-label': `Ver lo que responde ${nameOf(rel)}`, onclick: () => openRun(key(rel, jobs[0].id)) }, ic('term')) : null, h('button.icon.halt', { title: 'Detener', 'aria-label': `Detener ${nameOf(rel)}`, onclick: () => down(rel) }, ic('stop'))],
-    [l.map(berth), idle.map((j) => h('button.dockport' + (busy ? '.wait' : ''), { title: 'Ver lo que responde', onclick: () => openRun(key(rel, j.id)) }, h('i.light.' + (busy ? 'run' : 'ok')), h('span.cut', j.label)))], it ? () => select(rel) : null);
+    [fl ? h('div.flkeys', flKeys(fl)) : null, l.map(berth), idle.map((j) => h('button.dockport' + (busy ? '.wait' : ''), { title: 'Ver lo que responde', onclick: () => openRun(key(rel, j.id)) }, h('i.light.' + (busy ? 'run' : 'ok')), h('span.cut', j.label)))], it ? () => select(rel) : null);
 }
 function toolRow(j) {
   const k = key(j.rel, j.id), url = (j.log.match(/url=(https:\/\/\S+)/) || [])[1];
@@ -146,11 +147,11 @@ function toolRow(j) {
 function drawDock() {
   const d = $('#dock'); if (!d) return;
   const all = L.ports || [], top = d.querySelector('.dock-b')?.scrollTop || 0;
-  const rels = [...new Set([...all.filter((x) => x.rel && x.kind && x.kind !== 'ngrok').map((x) => x.rel), ...Object.values(J).filter((j) => j.on && /^local:/.test(j.id || '')).map((j) => j.rel)])];
+  const rels = [...new Set([...all.filter((x) => x.rel && x.kind && x.kind !== 'ngrok').map((x) => x.rel), ...Object.values(J).filter((j) => j.on && (/^local:/.test(j.id || '') || (isFl(j) && proj(j.rel)))).map((j) => j.rel)])];
   const first = (rel) => Math.min(99999, ...portsOf(rel).filter((x) => x.kind !== 'Vite').map((x) => x.port));
   rels.sort((a, b) => first(a) - first(b));
   const other = all.filter((x) => !x.rel && x.folder), used = new Set(all.map((x) => x.port)), free = L.fixed.filter((f) => !isUp(f.rel) && proj(f.rel));
-  const srv = [...new Map(all.filter((x) => x.service).reverse().map((x) => [x.service, x])).values()].reverse(), runs = Object.values(J).filter((j) => isLocal(j) && !/^local:/.test(j.id) && (j.on || !j.ok) && !j.stopped), bad = Object.values(J).filter((j) => /^local:/.test(j.id || '') && !j.on && !j.ok && !j.stopped);
+  const srv = [...new Map(all.filter((x) => x.service).reverse().map((x) => [x.service, x])).values()].reverse(), runs = Object.values(J).filter((j) => isLocal(j) && !/^local:/.test(j.id) && !(j.on && isFl(j) && proj(j.rel)) && (j.on || !j.ok) && !j.stopped), bad = Object.values(J).filter((j) => /^local:/.test(j.id || '') && !j.on && !j.ok && !j.stopped);
   const t = L.tools || { own: [] }, odd = all.filter(isOdd);
   d.replaceChildren(h('div.dock-top'), h('div.dock-b',
     h('section', h('div.dock-h', h('h2.grow', 'Levantado'), h('button.icon', { title: 'Ver todo lo que corre en Muelle', 'aria-label': 'Ver todo lo que corre en Muelle', onclick: () => openRun() }, ic('term')), h('button.icon', { title: 'Asignar puertos', 'aria-label': 'Asignar puertos', onclick: () => settings('ports').catch(showError) }, ic('tune'))),
@@ -160,7 +161,7 @@ function drawDock() {
     h('section', h('div.dock-h', h('h2.grow', 'Grupos'), h('button.icon', { title: 'Grupo nuevo', 'aria-label': 'Grupo nuevo', onclick: () => groupBox() }, ic('plus'))), L.groups.length ? L.groups.map(groupRow) : h('p.hint', 'Junta proyectos para levantarlos con un solo clic.')),
     free.length ? h('section', h('h2', 'Puertos reservados'), free.map((f) => h('div.berth.off', h('span.port', String(f.port)), h('span.grow.cut', nameOf(f.rel)), used.has(f.port) ? h('small', 'ocupado') : h('button.icon', { title: 'Levantar', 'aria-label': `Levantar ${nameOf(f.rel)}`, onclick: () => up(f.rel) }, ic('play'))))) : null,
     h('section', h('h2', 'Herramientas'), runs.map(toolRow), h('div.tools',
-      t.scrcpy ? h('button.btn', { onclick: phoneBox }, ic('phone'), 'Ver celular') : null, t.ngrok ? h('button.btn', { onclick: ngrokBox }, ic('share'), 'ngrok') : null, h('button.btn', { onclick: sshBox }, ic('ssh'), 'SSH'),
+      t.adb ? h('button.btn', { onclick: () => phoneBox() }, ic('phone'), 'Celulares') : null, t.ngrok ? h('button.btn', { onclick: ngrokBox }, ic('share'), 'ngrok') : null, h('button.btn', { onclick: sshBox }, ic('ssh'), 'SSH'),
       t.own.map((x) => h('button.btn', { title: x.cmd, onclick: () => tool('own', x.id), oncontextmenu: (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, [{ icon: 'x', label: 'Quitar botón', do: async () => { L.tools.own = await call('removeTool', x.id); drawDock(); } }]); } }, ic('play'), h('span.cut', x.label))), h('button.btn.dash', { onclick: toolBox }, ic('plus'), 'Agregar'))),
     odd.length ? h('section', h('h2', 'Otros puertos ocupados'), odd.map(oddRow)) : null,
     srv.length ? h('section', h('h2', 'Servicios'), srv.map((x) => h('div.berth.off', h('span.port', String(x.port)), h('span.grow', x.service)))) : null));
@@ -170,14 +171,6 @@ const badRow = (j) => h('div.toolrun', h('i.light.fail'), h('button.grow', { onc
 
 // ---------- herramientas ----------
 async function tool(kind, arg) { try { const x = await call('prepareTool', kind, arg); if ((J[key(x.rel, x.id)] || {}).on) return openRun(key(x.rel, x.id)); launch(x.rel, x.id, x.label); } catch (e) { showError(e); } }
-async function phoneBox() {
-  const box = h('div.rows', h('p.hint', 'Buscando celulares…')), addr = h('input.grow', { type: 'text', placeholder: '192.168.1.56:37607', spellcheck: false, 'aria-label': 'IP y puerto' }), out = h('p.err', { role: 'alert' });
-  const fill = async () => { const d = await call('devices').catch(() => ({ list: [] })); box.replaceChildren(...(d.list.length ? d.list.map((x) => h('button.work', { type: 'button', disabled: x.state !== 'device', onclick: () => { closeDlg(); tool('scrcpy', x.id); } }, ic('phone'), h('span.grow', h('b.cut', x.name), h('small', x.state !== 'device' ? 'Acepta la conexión en el celular' : x.emulator ? 'Emulador' : x.wifi ? 'Por WiFi' : 'Por USB')), x.state === 'device' ? ic('play') : null)) : [h('p.none', 'No hay ningún celular conectado. Conéctalo por USB o escribe aquí abajo su dirección.')])); };
-  const join = async () => { out.textContent = 'Conectando…'; try { await call('adbConnect', addr.value.trim()); out.textContent = ''; await fill(); } catch (e) { out.textContent = e.message; } };
-  addr.addEventListener('keydown', (e) => e.key === 'Enter' && join());
-  dialog('Ver celular', [box, h('h3.sec', 'Conectar por WiFi'), h('p.hint', 'En el celular: Opciones de desarrollador, Depuración inalámbrica. Ahí aparece la IP y el puerto.'), h('div.row', addr, h('button.btn', { type: 'button', onclick: join }, 'Conectar')), out], [h('button.btn', { type: 'button', onclick: fill }, ic('sync'), 'Volver a buscar'), h('div.grow'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cerrar')], true);
-  fill();
-}
 function ngrokBox() {
   const web = (L.ports || []).filter((x) => (x.rel || x.folder) && x.kind !== 'Vite' && x.kind !== 'ngrok');
   let v = String((web[0] || { port: 8000 }).port);
@@ -203,7 +196,7 @@ function drawRuns() {
   const l = Object.values(J).filter(isLocal).sort((a, b) => b.on - a.on || b.at - a.at), j = J[RUNS.key] || l[0], k = j && key(j.rel, j.id);
   if (j) RUNS.key = k;
   const cmd = h('input.grow.mono', { type: 'text', id: 'nc', placeholder: 'Cualquier comando', 'aria-label': 'Comando', spellcheck: false });
-  const go = async () => { try { const id = await call('freeCommand', RUNS.rel, cmd.value); const t = cmd.value; cmd.value = ''; RUNS.key = key(RUNS.rel, id); launch(RUNS.rel, id, t); } catch (e) { showError(e); } };
+  const go = async () => { try { let t = cmd.value.trim(), dev = ''; if (RUNS.rel && needsDevice(t)) { const x = await askDevice(RUNS.rel); if (!x) return; t += ` -d ${x.id}`; dev = x.name; } const id = await call('freeCommand', RUNS.rel, t); cmd.value = ''; RUNS.key = key(RUNS.rel, id); launch(RUNS.rel, id, t, dev); } catch (e) { showError(e); } };
   cmd.addEventListener('keydown', (e) => e.key === 'Enter' && go());
   const say = h('input.grow.mono', { type: 'text', id: 'say', placeholder: 'Responder al programa', 'aria-label': 'Responder al programa', spellcheck: false, onkeydown: (e) => { if (e.key === 'Enter') { call('jobInput', j.rel, j.id, e.target.value + '\n'); e.target.value = ''; } } });
   const url = j && j.on && (j.log.match(/https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d+[\w./-]*/) || [])[0];
@@ -211,7 +204,7 @@ function drawRuns() {
     h('section.left', { 'aria-label': 'Lo que corre' }, h('div.files', { 'data-keep': 'runs' }, l.length ? l.map((x) => h('div.cmd' + (x === j ? '.sel' : ''), h('button.pick', { onclick: () => { RUNS.key = key(x.rel, x.id); draw(); } }, h('b.cut', x.label), h('small.cut', x.rel ? nameOf(x.rel) : 'Carpeta de trabajo')), x.on ? null : h('span.st.' + (x.ok ? 'ok' : 'bad'), x.stopped ? 'detenido' : x.ok ? 'listo' : 'falló'),
       x.on ? h('button.btn.sq', { title: 'Detener', 'aria-label': `Detener ${x.label}`, onclick: () => call('stopJob', x.rel, x.id) }, ic('stop')) : h('button.icon', { title: 'Quitar', 'aria-label': `Quitar ${x.label}`, onclick: () => { delete J[key(x.rel, x.id)]; paintRuns(); } }, ic('x')))) : h('p.none', 'Aquí verás lo que responde cada proyecto o herramienta que levantes desde Muelle.')),
       h('div.compose', h('h3', 'Ejecutar un comando'), picker({ label: 'Dónde', value: RUNS.rel, opts: placeOpts(), on: (v) => { RUNS.rel = v; } }), h('div.row.tight', cmd, h('button.btn', { onclick: go }, 'Ejecutar')))),
-    h('section.right.out', j ? [h('div.bar', h('b.grow.cut', `${j.rel ? nameOf(j.rel) + ', ' : ''}${j.label}`), j.on && j.id === 'local:app' ? [h('button.btn', { onclick: () => call('jobInput', j.rel, j.id, 'r') }, ic('sync'), 'Recargar'), h('button.btn', { onclick: () => call('jobInput', j.rel, j.id, 'R') }, 'Reiniciar app')] : null, url ? h('button.btn', { onclick: () => call('local', url) }, ic('web'), 'Abrir') : null),
+    h('section.right.out', j ? [h('div.bar', h('b.grow.cut', `${j.rel ? nameOf(j.rel) + ', ' : ''}${j.label}`), j.on && isFl(j) ? [h('small.hint', { id: 'flst' }, flText(j)), h('div.group', { id: 'flbar' }, flKeys(j))] : null, url && !isFl(j) ? h('button.btn', { onclick: () => call('local', url) }, ic('web'), 'Abrir') : null),
       h('pre.log.fill', { 'data-end': '', id: 'job' }, j.log || (j.on ? 'Iniciando…' : 'No respondió nada.')), j.on ? h('div.say', say) : null] : h('p.none', 'No hay nada corriendo.'))));
 }
 

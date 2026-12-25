@@ -243,10 +243,14 @@ function cmdPane(p) {
         k && k.on ? h('button.btn.sq.on', { title: 'Detener', 'aria-label': `Detener ${c.label}`, onclick: () => call('stopJob', cur, c.id) }, ic('stop')) : h('button.btn.sq', { title: 'Ejecutar', 'aria-label': `Ejecutar ${c.label}`, onclick: () => runCmd(cur, c) }, ic('play')));
     }), !list.length ? h('p.none', 'No encontré comandos en este proyecto. Agrega el tuyo aquí abajo.') : null),
     h('div.compose', h('h3', 'Agregar comando'), label, h('div.row', cmd, h('button.btn', { onclick: add }, 'Agregar')))),
-    h('section.right.out', now ? [h('div.bar', h('b.grow.cut', now.label), url ? h('button.btn', { onclick: () => call('local', url) }, ic('web'), 'Abrir en el navegador') : null), h('pre.log.fill', { 'data-end': '', id: 'job' }, j ? j.log || 'Iniciando…' : 'Todavía no lo has ejecutado.')] : h('p.none', 'Ejecuta un comando y verás aquí lo que responde. Puedes dejar un servidor corriendo y seguir trabajando.')));
+    h('section.right.out', now ? [h('div.bar', h('b.grow.cut', now.label), j && !j.on ? builtBtn(cur, j) : null, url ? h('button.btn', { onclick: () => call('local', url) }, ic('web'), 'Abrir en el navegador') : null), h('pre.log.fill', { 'data-end': '', id: 'job' }, j ? j.log || 'Iniciando…' : 'Todavía no lo has ejecutado.')] : h('p.none', 'Ejecuta un comando y verás aquí lo que responde. Puedes dejar un servidor corriendo y seguir trabajando.')));
 }
 async function runCmd(rel, c) {
   if (c.ask && !(await confirmBox(c.label, [c.ask], [{ label: 'Ejecutar', value: 1, cls: '.pri' }]))) return;
+  if (/^\s*flutter\s+run\b/.test(c.cmd)) { // con sus botones de recarga
+    try { let t = c.cmd, dev = ''; if (needsDevice(t)) { const x = await askDevice(rel); if (!x) return; t += ` -d ${x.id}`; dev = x.name; } const id = await call('freeCommand', rel, t); launch(rel, id, t, dev); openRun(key(rel, id)); } catch (e) { showError(e); }
+    return;
+  }
   const j = (J[rel + '|' + c.id] = { log: '', on: true, label: c.label, rel }), p = P[rel];
   p.cmd = c.id; draw(); drawStrip();
   let err = null;

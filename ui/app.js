@@ -183,6 +183,7 @@ window.muelle.on('job', ({ rel, id, text }) => {
   const j = J[rel + '|' + id]; if (!j) return;
   const had = /http:\/\//.test(j.log);
   j.log = (j.log + plain(text)).slice(-60000);
+  if (isFl(j)) flRead(j, plain(text));
   if (/url=https/.test(text)) drawDock();
   if (!cur && view === 'runs' && RUNS.key === rel + '|' + id) return later(() => { const el = $('#job'); if (el && !cur && view === 'runs' && RUNS.key === rel + '|' + id) { if (!had && /http:\/\//.test(j.log)) draw(); else putLog(el, j.log); } });
   if (rel === cur && P[rel].tab === 'cmds' && P[rel].cmd === id) later(() => { const el = $('#job'); if (!had && /http:\/\//.test(j.log)) draw(); else if (el && P[cur] && P[cur].cmd === id) putLog(el, j.log); });
