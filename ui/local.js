@@ -35,11 +35,12 @@ async function up(rel, opt = {}) {
   if (L.busy === rel) return;
   const x = webOf(rel);
   if (x && !opt.port) return call('local', x.url);
-  if (upJobs(rel).length) return openRun(key(rel, upJobs(rel)[0].id));
+  const fl = flJobs(rel), other = fl.length && fl.length === fl.filter((j) => onWin(j) !== !!opt.win).length && (opt.win || opt.phone); // en Windows y en un celular a la vez
+  if (upJobs(rel).length && !other) return openRun(key(rel, upJobs(rel)[0].id));
   L.busy = rel;
   try {
     const r = await call('recipe', rel);
-    if (r.phone && r.parts.some((p) => p.on)) return await flUp(rel, opt);
+    if (r.phone && r.parts.some((p) => p.on)) return await flUp(rel, { ...opt, ...(flJob(rel) && !opt.win && { phone: true }) });
     if (!r.saved || !r.parts.some((p) => p.on)) return upBox(rel);
     await begin(rel, opt);
   } catch (e) { showError(e); } finally { L.busy = null; drawUp(); }
@@ -50,7 +51,7 @@ async function begin(rel, opt) {
   if (x.busy) return busyBox(rel, x.busy, opt);
   if (x.prep && !(await launch(rel, 'local:prep', 'Instalar dependencias'))) return toast(`${nameOf(rel)}: no se pudieron instalar las dependencias.`, { bad: true, label: 'Ver qué pasó', action: () => openRun(key(rel, 'local:prep')) });
   if (x.port) L.wait[rel] = x.port;
-  for (const p of x.parts) launch(rel, p.id, p.label, p.id === 'local:app' ? opt.name || opt.device : '');
+  for (const p of x.parts) launch(rel, p.id, p.label, /^local:(app|win)$/.test(p.id) ? opt.name || opt.device : '');
   if (x.term) call('terminal', rel).catch(showError);
   toast(`Levantando ${nameOf(rel)}${x.port ? ` en el puerto ${x.port}` : opt.name ? ` en ${opt.name}` : ''}…`);
   hurry = Date.now() + 15000;
@@ -117,9 +118,10 @@ async function upBox(rel, onlySave) {
 // ---------- botón en el encabezado del proyecto ----------
 function upButton(rel) {
   const x = webOf(rel), on = isUp(rel);
-  if (flJob(rel)) return h('div.group', { id: 'up' }, flKeys(flJob(rel)), h('button.btn.sq', { title: 'Detener', 'aria-label': 'Detener', onclick: () => down(rel) }, ic('stop')));
+  const fl = flJobs(rel), app = ((P[rel] || {}).data || {}).app, wb = (label) => h('button.btn', { id: 'upwin', disabled: L.busy === rel, title: 'Abrir la app en Windows', onclick: () => up(rel, { win: true }) }, ic('windows'), label);
+  if (fl.length) return h('div.group', { id: 'up' }, flKeys(fl), !app || fl.length > 1 ? null : onWin(fl[0]) ? (app.android ? h('button.btn', { id: 'upphone', disabled: L.busy === rel, title: 'Abrir también en un celular o emulador', onclick: () => up(rel, { phone: true }) }, ic('phone'), 'Celular') : null) : app.windows ? wb('Windows') : null, h('button.btn.sq', { title: 'Detener', 'aria-label': 'Detener', onclick: () => down(rel) }, ic('stop')));
   return h('div.group', { id: 'up' }, on ? [x ? h('button.btn.on', { onclick: () => call('local', x.url), title: `Abrir ${x.url}` }, ic('web'), `Abrir :${x.port}`) : h('button.btn.on', { onclick: () => (upJobs(rel)[0] ? openRun(key(rel, upJobs(rel)[0].id)) : null) }, L.wait[rel] ? 'Levantando…' : 'Corriendo'), h('button.btn.sq', { title: 'Detener', 'aria-label': 'Detener', onclick: () => down(rel) }, ic('stop'))]
-    : [h('button.btn', { onclick: () => up(rel), disabled: L.busy === rel, title: 'Ctrl + Shift + S' }, ic('play'), 'Levantar'), h('button.btn.sq', { title: 'Cómo se levanta', 'aria-label': 'Cómo se levanta', onclick: () => upBox(rel, true).catch(showError) }, ic('tune'))]);
+    : [h('button.btn', { onclick: () => up(rel), disabled: L.busy === rel, title: 'Ctrl + Shift + S' }, ic('play'), 'Levantar'), app && app.windows ? wb('Windows') : null, h('button.btn.sq', { title: 'Cómo se levanta', 'aria-label': 'Cómo se levanta', onclick: () => upBox(rel, true).catch(showError) }, ic('tune'))]);
 }
 function drawUp() { const e = $('#up'); if (e && cur) e.replaceWith(upButton(cur)); }
 addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 's' && cur && !$('#dlg').open) { e.preventDefault(); up(cur); } });
@@ -132,11 +134,11 @@ function moor(name, mark, sub, acts, ports, open) {
   return h('div.moor', h('div.moor-h', h('button.moor-n', { onclick: open, disabled: !open, title: open ? `Ir a ${name}` : name }, mark, h('span.grow', h('b.cut', name), h('small.cut', sub))), acts), h('div.ports', ports));
 }
 function dockProject(rel) {
-  const it = proj(rel), fl = flJob(rel), l = portsOf(rel).filter((x) => x.kind !== 'Flutter').sort((a, b) => (a.kind === 'Vite') - (b.kind === 'Vite') || a.port - b.port), jobs = upJobs(rel), idle = jobs.filter((j) => j !== fl && !l.some((x) => x.job === key(rel, j.id)));
+  const it = proj(rel), fls = flJobs(rel), fl = fls[0], l = portsOf(rel).filter((x) => x.kind !== 'Flutter').sort((a, b) => (a.kind === 'Vite') - (b.kind === 'Vite') || a.port - b.port), jobs = upJobs(rel), idle = jobs.filter((j) => !fls.includes(j) && !l.some((x) => x.job === key(rel, j.id)));
   const busy = L.wait[rel] || idle.some((j) => j.id === 'local:prep');
-  return moor(it ? it.name : rel, it ? tile(it) : null, busy ? (idle.some((j) => j.id === 'local:prep') ? 'Instalando dependencias…' : 'Levantando…') : fl ? flText(fl) : l.length ? fromText(l) : isUp(rel) && !jobs.length ? fromText(portsOf(rel)) : 'Desde Muelle',
+  return moor(it ? it.name : rel, it ? tile(it) : null, busy ? (idle.some((j) => j.id === 'local:prep') ? 'Instalando dependencias…' : 'Levantando…') : fls.length > 1 ? `En ${fls.length} dispositivos` : fl ? flText(fl) : l.length ? fromText(l) : isUp(rel) && !jobs.length ? fromText(portsOf(rel)) : 'Desde Muelle',
     [jobs.length ? h('button.icon', { title: 'Ver lo que responde', 'aria-label': `Ver lo que responde ${nameOf(rel)}`, onclick: () => openRun(key(rel, jobs[0].id)) }, ic('term')) : null, h('button.icon.halt', { title: 'Detener', 'aria-label': `Detener ${nameOf(rel)}`, onclick: () => down(rel) }, ic('stop'))],
-    [fl ? h('div.flkeys', flKeys(fl)) : null, l.map(berth), idle.map((j) => h('button.dockport' + (busy ? '.wait' : ''), { title: 'Ver lo que responde', onclick: () => openRun(key(rel, j.id)) }, h('i.light.' + (busy ? 'run' : 'ok')), h('span.cut', j.label)))], it ? () => select(rel) : null);
+    [fls.length > 1 ? fls.map((j) => h('div.flone', h('div.moor-h', ic(onWin(j) ? 'windows' : 'phone'), h('small.grow.cut', flText(j)), h('button.icon.halt', { title: 'Detener', 'aria-label': `Detener en ${flName(j)}`, onclick: () => call('stopJob', rel, j.id) }, ic('stop'))), h('div.flkeys', flKeys(j)))) : fl ? h('div.flkeys', flKeys(fl)) : null, l.map(berth), idle.map((j) => h('button.dockport' + (busy ? '.wait' : ''), { title: 'Ver lo que responde', onclick: () => openRun(key(rel, j.id)) }, h('i.light.' + (busy ? 'run' : 'ok')), h('span.cut', j.label)))], it ? () => select(rel) : null);
 }
 function toolRow(j) {
   const k = key(j.rel, j.id), url = (j.log.match(/url=(https:\/\/\S+)/) || [])[1];

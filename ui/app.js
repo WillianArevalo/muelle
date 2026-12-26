@@ -51,7 +51,7 @@ function drawList() {
   const q = $('#search').value.trim().toLowerCase(), nav = $('#projects'), top = nav.scrollTop;
   const vis = list.filter((p) => !p.hidden), pins = vis.filter((p) => p.pinned), rest = vis.filter((p) => !p.pinned).sort((a, b) => isUp(b.rel) - isUp(a.rel)), hid = list.length - vis.length;
   const found = q && list.filter((p) => p.rel.toLowerCase().includes(q)).sort((a, b) => a.hidden - b.hidden);
-  $('#nav').replaceChildren(h('button.side-btn', { 'aria-current': String(onPanel()), onclick: home }, ic('panel'), 'Panel'), newsBtn());
+  $('#nav').replaceChildren(h('button.side-btn', { 'aria-current': String(onPanel()), onclick: home }, ic('panel'), 'Panel'), dbBtn(), newsBtn());
   $('#foot').replaceChildren(...[updateBtn()].filter(Boolean), h('button.side-btn', { onclick: manage }, ic('list'), h('span.grow', 'Elegir proyectos'), hid ? h('small', plural(hid, 'oculto', 'ocultos')) : null), h('button.side-btn', { 'aria-current': String(!cur && view === 'settings'), onclick: () => settings().catch(showError) }, ic('gear'), 'Ajustes'));
   nav.replaceChildren(...(found ? (found.length ? found.map(projRow) : [h('p.none', 'Ningún proyecto coincide.')])
     : [pins.length ? h('h2', 'Fijados') : null, ...pins.map(projRow), pins.length && rest.length ? h('h2', 'Proyectos') : null, ...rest.map(projRow), !vis.length ? h('p.none', list.length ? 'Todos están ocultos. Usa "Elegir proyectos".' : cfg.root ? 'No hay proyectos con Git en esta carpeta.' : '') : null].filter(Boolean)));
@@ -90,6 +90,7 @@ async function select(rel, tab) {
   if (p.tab === 'actions') loadRuns(rel);
   await refresh(rel);
   if (p.tab === 'server' && rel === cur) loadServer();
+  if (p.tab === 'db' && rel === cur) loadDbTab(rel);
   call('fetch', rel).then((ok) => ok && refresh(rel)).catch(() => {});
 }
 async function refresh(rel = cur) {
@@ -158,7 +159,7 @@ function draw() {
   m.dataset.view = key;
   if (cur) m.style.setProperty('--c', col(proj(cur))); else m.style.setProperty('--c', 'var(--pri)');
   m.replaceChildren(!cfg.root ? h('div.page', h('div.none', h('h2', '¿Dónde están tus proyectos?'), h('p', 'Elige la carpeta donde los guardas.'), h('button.btn.pri', { onclick: pickRoot }, 'Elegir carpeta')))
-    : !cur ? (view === 'settings' ? drawSettings() : view === 'runs' ? drawRuns() : view === 'news' ? drawNews() : drawPanel())
+    : !cur ? (view === 'settings' ? drawSettings() : view === 'runs' ? drawRuns() : view === 'news' ? drawNews() : view === 'db' ? drawDbs() : drawPanel())
       : p.data ? drawProject(p)
         : h('div.page', h('div.none', p.error ? [h('h2', 'No se pudo abrir el proyecto'), h('p', p.error.message), h('button.btn', { onclick: () => refresh() }, 'Reintentar')] : 'Abriendo…')));
   for (const [id, v] of typed) if (v && $('#' + id)) $('#' + id).value = v;

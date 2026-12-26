@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.8.0", "fecha": "2026-12-25", "por": "Will",
+    "titulo": "Bases de datos y Flutter en Windows",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Bases de datos: crea una en tu PC con solo el nombre y un archivo .sql, .gz o .zip. En Más opciones eliges el cotejamiento, el usuario y la contraseña."},
+      {"tipo": "nuevo", "texto": "Trae a tu PC la base de datos de un servidor para probar con datos reales. Del servidor solo se lee."},
+      {"tipo": "nuevo", "texto": "Cada proyecto tiene la pestaña Base de datos, con sus archivos SQL, los que descargaste y el enlace a phpMyAdmin."},
+      {"tipo": "nuevo", "texto": "Las apps Flutter corren en Windows y en un celular o emulador a la vez. Cada una se recarga y se detiene por separado."},
+      {"tipo": "nuevo", "texto": "Botones para generar APK debug, APK release, .exe y Appbundle. Antes ves la versión y puedes aumentar su número."},
+      {"tipo": "mejora", "texto": "La versión de cada app Flutter se ve bajo el nombre del proyecto."},
+      {"tipo": "mejora", "texto": "Si importas sobre una base que ya existe, Muelle te avisa y guarda una copia antes de reemplazarla."}
+    ]
+  },
+  {
     "version": "1.7.0", "fecha": "2026-12-25", "por": "Will",
     "titulo": "Flutter completo",
     "cambios": [
