@@ -10,6 +10,7 @@ const AI = require('./lib/ai');
 const GH = require('./lib/actions');
 const L = require('./lib/local');
 const C = require('./lib/celulares');
+const VA = require('./lib/version-app');
 const R = require('./lib/repair');
 const W = require('./lib/workflow');
 const V = require('./lib/review');
@@ -442,7 +443,7 @@ const api = {
   async open(rel) {
     const d = dir(rel);
     const [status, branches, log, tracksBuild, activity, web, apart, unsent] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d), G.unsent(d)]);
-    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), auto: D.autoDeploys(d), commands: commands(rel) };
+    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), app: VA.app(d), vals: (proj(rel).local || {}).vals || {}, envs: envs(rel), auto: D.autoDeploys(d), commands: commands(rel) };
   },
   show: (rel, hash) => G.show(dir(rel), hash),
   report: (groups, period) => AI.report(groups, period, brain(), apiKey()),
@@ -526,8 +527,10 @@ const api = {
     save();
   },
   // Deja listos los comandos con su puerto. Si el puerto está ocupado no hace nada y dice por quién.
+  // Una app Flutter puede correr a la vez en un celular ("app") y en Windows ("win").
   async prepareLocal(rel, { port, device, prep } = {}) {
-    const r = api.recipe(rel), on = r.parts.filter((p) => p.on), d = dir(rel);
+    const r = api.recipe(rel), d = dir(rel), win = r.phone && device === 'windows', live = (p) => jobs.has(`${rel}|local:${p.id}`), again = r.phone && (jobs.has(`${rel}|local:app`) || jobs.has(`${rel}|local:win`));
+    const on = r.parts.filter((p) => p.on).map((p) => (win && p.id === 'app' ? { ...p, id: 'win', app: true, label: 'Windows' } : { ...p, app: p.id === 'app' })).filter((p) => p.app || !again || !live(p));
     if (!on.length) throw new AppError('Elige al menos una parte para levantar.');
     if (on.some((p) => jobs.has(`${rel}|local:${p.id}`))) throw new AppError('Este proyecto ya está levantado desde Muelle.');
     let use = null;
@@ -553,9 +556,9 @@ const api = {
     const bridge = [...new Set(Object.values(r.vals).map((v) => (v.match(/^https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)/) || [])[1]).filter(Boolean))];
     if (r.phone && !['windows', 'chrome', 'edge'].includes(dev)) for (const p of bridge) await L.adb(['-s', dev, 'reverse', `tcp:${p}`, `tcp:${p}`]);
     const fill = (c) => c.replaceAll('{puerto}', use).replaceAll('{dispositivo}', dev);
-    for (const p of on) ready.set(`${rel}|local:${p.id}`, { label: p.label, cmd: fill(p.cmd) + (p.id === 'app' ? defs : ''), long: true });
+    for (const p of on) ready.set(`${rel}|local:${p.id}`, { label: p.label, cmd: fill(p.cmd) + (p.app ? defs : ''), long: true });
     if (prep && r.prep.length) ready.set(`${rel}|local:prep`, { label: 'Instalar dependencias', cmd: r.prep.map((p) => p.cmd).join(' && ') });
-    return { port: use, prep: !!(prep && r.prep.length), term: r.term, parts: on.map((p) => ({ id: 'local:' + p.id, label: p.label })) };
+    return { port: use, prep: !!(prep && r.prep.length), term: r.term && !again, parts: on.map((p) => ({ id: 'local:' + p.id, label: p.label })) };
   },
   // Detiene un servidor de un proyecto aunque se haya levantado desde otra terminal.
   // Si no se reconoce de qué proyecto es, solo se detiene con `any`, que la ventana pide confirmar.
@@ -598,14 +601,16 @@ const api = {
   async phoneOff(id) { if (!/^[\w.:-]+$/.test(id)) throw new AppError('Ese celular no es válido.'); await L.adb(['disconnect', id]); },
   phoneForget(id) { cfg.phones = (cfg.phones || []).filter((p) => p.id !== id); save(); },
   // Decide dónde abrir la app: lo elegido para el proyecto, el celular por WiFi, uno guardado que responda o un emulador ya encendido.
-  async flutterTarget(rel) {
-    const r = api.recipe(rel), v = proj(rel).local || {}, want = r.target;
+  // Con `phone` solo busca un celular o emulador, aunque el proyecto use siempre Windows o Chrome.
+  async flutterTarget(rel, phone) {
+    const r = api.recipe(rel), v = proj(rel).local || {}, want = phone && /^(windows|chrome)$/.test(r.target) ? '' : r.target;
     if (/^(windows|chrome|avd:)/.test(want)) return { id: want, name: want === 'windows' ? 'Windows' : want === 'chrome' ? 'Chrome' : want.slice(4).replace(/_/g, ' ') };
     let d = await api.devices(), x = C.choose(d.list, want, v.last);
     if (!x && !d.list.some((y) => y.state === 'device' && !y.emulator) && d.saved.length) { await api.phoneWake(); d = await api.devices(); x = C.choose(d.list, want, v.last); }
     if (!x && !want) { const e = d.list.filter((y) => y.state === 'device'); if (e.length === 1) x = e[0]; }
     return x ? { id: x.id, name: x.name } : { ask: true };
   },
+  setAppVersion: (rel, v) => VA.setVersion(dir(rel), v),
   setTarget(rel, target) { dir(rel); (proj(rel).local ||= { parts: [] }).target = String(target || '').slice(0, 120); save(); },
   // Muestra en el explorador lo que se acaba de compilar.
   showBuilt(rel, file) {
