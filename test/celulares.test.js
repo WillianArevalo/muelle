@@ -38,6 +38,6 @@ test('un celular guardado se conecta aunque haya cambiado de puerto', async () =
 test('comandos de Flutter según el proyecto', () => {
   const d = path.join(path.dirname(F), 'app'); for (const x of ['android', 'test']) fs.mkdirSync(path.join(d, x), { recursive: true });
   fs.writeFileSync(path.join(d, 'pubspec.yaml'), 'name: x\ndev_dependencies:\n  flutter_launcher_icons: ^0.14.0\n');
-  const c = D.commands(d).map((x) => x.cmd); for (const x of ['flutter pub get', 'flutter test', 'flutter build appbundle', 'dart run flutter_launcher_icons', 'flutter clean', 'flutter doctor']) assert.ok(c.includes(x), x);
+  const c = D.commands(d).map((x) => x.cmd); for (const x of ['flutter pub get', 'flutter test', 'flutter build appbundle --release', 'dart run flutter_launcher_icons', 'flutter clean', 'flutter doctor']) assert.ok(c.includes(x), x);
   assert.ok(!c.some((x) => /web|windows|build_runner|splash/.test(x)));
 });

@@ -12,7 +12,7 @@ function drawProject(p) {
   if ((p.tab === 'db' && !d.db) || (p.tab === 'actions' && !d.actions) || (p.tab === 'server' && !d.envs.length && !d.sites.length)) p.tab = 'sum';
   const pane = { db: dbPane, server: serverPane, actions: actionsPane, sum: sumPane, diff: diffPane, history: historyPane, ship: shipPane, cmds: cmdPane, tasks: taskPane }[p.tab];
   return h('div.proj-page',
-    h('header', h('button.tilebtn', { title: 'Cambiar icono', 'aria-label': 'Cambiar icono', onclick: () => iconBox(it) }, tile(it, true)), h('div.grow', h('h1.cut', it.name), it.group ? h('p.hint.cut', it.group) : null), upButton(cur), branch, d.branches.length > 1 ? h('button.btn.sq', { id: 'ramas', disabled: busy || s.merging, onclick: ramasBox, title: 'Llevar cambios entre ramas', 'aria-label': 'Llevar cambios entre ramas' }, ic('merge')) : null,
+    h('header', h('button.tilebtn', { title: 'Cambiar icono', 'aria-label': 'Cambiar icono', onclick: () => iconBox(it) }, tile(it, true)), h('div.grow', h('h1.cut', it.name), it.group || d.app ? h('p.hint.cut', d.app ? verChip(d.app) : null, it.group) : null), upButton(cur), branch, d.branches.length > 1 ? h('button.btn.sq', { id: 'ramas', disabled: busy || s.merging, onclick: ramasBox, title: 'Llevar cambios entre ramas', 'aria-label': 'Llevar cambios entre ramas' }, ic('merge')) : null,
       s.behind ? h('button.btn', { disabled: busy, onclick: pull }, ic('down'), `Traer ${plural(s.behind, 'commit', 'commits')}`) : null,
       s.ahead || !s.upstream ? h('button.btn', { disabled: busy, title: hits(p) ? `Al subir se actualiza ${hits(p)}` : '', onclick: pushNow }, ic('up'), s.ahead ? `Subir ${plural(s.ahead, 'commit', 'commits')}` : 'Publicar rama') : null,
       h('div.group', ibtn('code', 'Abrir en VS Code', () => call('code', cur).catch(showError)), ibtn('term', 'Abrir terminal', () => call('terminal', cur).catch(showError)), ibtn('folder', 'Abrir carpeta', () => call('folder', cur)), d.web ? ibtn('github', 'Abrir en GitHub', () => call('web', cur).catch(showError)) : null)),
@@ -55,7 +55,7 @@ function sumPane(p, busy, it) {
     h('div.split',
       h('div', h('section.block', h('div.sec-h', h('h2.grow', p.day ? dayName(p.day) : p.type != null ? TYPES[p.type] || 'Otros commits' : 'Lo último'), p.day || p.type != null ? h('button.link', { onclick: () => { p.day = p.type = null; draw(); } }, 'Quitar filtro') : h('button.link', { onclick: () => setTab('history') }, 'Ver todos')),
         shown.length ? h('div.rows', shown.map((c) => h('button.work', { onclick: () => openCommit(cur, c.hash) }, h('span.grow', h('span.two', bare(c.subject)), h('small.cut', `${TYPES[typeOf(c.subject)] || 'Otro'}, ${c.author}`)), h('span.when', ago(c.at))))) : h('p.none', activity.length ? 'Prueba con un periodo más largo.' : 'No hay commits en los últimos 90 días.'))),
-      h('div',
+      h('div', p.data.app ? appBlock(cur, p.data.app) : null,
         h('section.block', h('h2', 'Estado'), h('div.rows',
           h('button.work', { onclick: () => setTab('diff') }, h('span.grow', 'Archivos sin commit'), h('b', String(s.files.length))),
           h('button.work', { onclick: () => setTab('history') }, h('span.grow', 'Commits sin subir'), h('b', String(s.ahead))),
@@ -245,7 +245,8 @@ function cmdPane(p) {
     h('div.compose', h('h3', 'Agregar comando'), label, h('div.row', cmd, h('button.btn', { onclick: add }, 'Agregar')))),
     h('section.right.out', now ? [h('div.bar', h('b.grow.cut', now.label), j && !j.on ? builtBtn(cur, j) : null, url ? h('button.btn', { onclick: () => call('local', url) }, ic('web'), 'Abrir en el navegador') : null), h('pre.log.fill', { 'data-end': '', id: 'job' }, j ? j.log || 'Iniciando…' : 'Todavía no lo has ejecutado.')] : h('p.none', 'Ejecuta un comando y verás aquí lo que responde. Puedes dejar un servidor corriendo y seguir trabajando.')));
 }
-async function runCmd(rel, c) {
+async function runCmd(rel, c, sure) {
+  const b = !sure && P[rel].data.app && BUILDS.find((x) => x.id === c.id); if (b) return buildBox(rel, b);
   if (c.ask && !(await confirmBox(c.label, [c.ask], [{ label: 'Ejecutar', value: 1, cls: '.pri' }]))) return;
   if (/^\s*flutter\s+run\b/.test(c.cmd)) { // con sus botones de recarga
     try { let t = c.cmd, dev = ''; if (needsDevice(t)) { const x = await askDevice(rel); if (!x) return; t += ` -d ${x.id}`; dev = x.name; } const id = await call('freeCommand', rel, t); launch(rel, id, t, dev); openRun(key(rel, id)); } catch (e) { showError(e); }

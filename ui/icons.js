@@ -1,6 +1,10 @@
 'use strict';
 // Tabler Icons 3.61.0 (https://tabler.io/icons), licencia MIT: ver icons-LICENCIA.txt. Trazos originales de los iconos "outline".
 const ICON = {
+  windows: 'M17.8 20l-12 -1.5c-1 -.1 -1.8 -.9 -1.8 -1.9v-9.2c0 -1 .8 -1.8 1.8 -1.9l12 -1.5c1.2 -.1 2.2 .8 2.2 1.9v12.1c0 1.2 -1.1 2.1 -2.2 1.9l0 .1 M12 5l0 14 M4 12l16 0', // brand-windows
+  store: 'M4 3.71v16.58a.7 .7 0 0 0 1.05 .606l14.622 -8.42a.55 .55 0 0 0 0 -.953l-14.622 -8.419a.7 .7 0 0 0 -1.05 .607l0 -.001 M15 9l-10.5 11.5 M4.5 3.5l10.5 11.5', // brand-google-play
+  pack: 'M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5 M12 12l8 -4.5 M12 12l0 9 M12 12l-8 -4.5 M16 5.25l-8 4.5', // package
+  bug: 'M9 9v-1a3 3 0 0 1 6 0v1 M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1 -10 0v-3a6 6 0 0 1 1 -3 M3 13l4 0 M17 13l4 0 M12 20l0 -6 M4 19l3.35 -2 M20 19l-3.35 -2 M4 7l3.75 2.4 M20 7l-3.75 2.4', // bug
   bolt: 'M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11', // bolt
   again: 'M4.05 11a8 8 0 1 1 .5 4m-.5 5v-5h5', // rotate-clockwise
   merge: 'M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M15 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M7 8l0 8 M7 8a4 4 0 0 0 4 4h4', // git-merge
