@@ -8,9 +8,9 @@ function drawProject(p) {
   const it = proj(cur), d = p.data, s = d.status, busy = !!p.busy, todo = it.tasks.filter((t) => !t.done).length;
   const branch = picker({ id: 'branch', label: 'Rama', icon: 'branch', disabled: busy, value: s.branch, opts: [...new Set([s.branch, ...d.branches])].map((b) => [b, b]), on: (b) => b !== s.branch && goBranch(b), tools: branchTools,
     extra: (q) => (d.branches.includes(q) ? null : { label: q ? `Crear rama "${q}"` : 'Crear rama nueva', do: () => newBranch(s.branch, q) }) });
-  const tabs = [['sum', 'Resumen'], ['diff', 'Cambios', s.files.length], ['history', 'Commits'], ['ship', 'Desplegar'], ...(d.actions ? [['actions', 'GitHub Actions']] : []), ...(d.envs.length || d.sites.length ? [['server', 'Servidor']] : []), ['cmds', 'Comandos'], ['tasks', 'Pendientes', todo]];
-  if ((p.tab === 'actions' && !d.actions) || (p.tab === 'server' && !d.envs.length && !d.sites.length)) p.tab = 'sum';
-  const pane = { server: serverPane, actions: actionsPane, sum: sumPane, diff: diffPane, history: historyPane, ship: shipPane, cmds: cmdPane, tasks: taskPane }[p.tab];
+  const tabs = [['sum', 'Resumen'], ['diff', 'Cambios', s.files.length], ['history', 'Commits'], ['ship', 'Desplegar'], ...(d.actions ? [['actions', 'GitHub Actions']] : []), ...(d.envs.length || d.sites.length ? [['server', 'Servidor']] : []), ...(d.db ? [['db', 'Base de datos']] : []), ['cmds', 'Comandos'], ['tasks', 'Pendientes', todo]];
+  if ((p.tab === 'db' && !d.db) || (p.tab === 'actions' && !d.actions) || (p.tab === 'server' && !d.envs.length && !d.sites.length)) p.tab = 'sum';
+  const pane = { db: dbPane, server: serverPane, actions: actionsPane, sum: sumPane, diff: diffPane, history: historyPane, ship: shipPane, cmds: cmdPane, tasks: taskPane }[p.tab];
   return h('div.proj-page',
     h('header', h('button.tilebtn', { title: 'Cambiar icono', 'aria-label': 'Cambiar icono', onclick: () => iconBox(it) }, tile(it, true)), h('div.grow', h('h1.cut', it.name), it.group ? h('p.hint.cut', it.group) : null), upButton(cur), branch, d.branches.length > 1 ? h('button.btn.sq', { id: 'ramas', disabled: busy || s.merging, onclick: ramasBox, title: 'Llevar cambios entre ramas', 'aria-label': 'Llevar cambios entre ramas' }, ic('merge')) : null,
       s.behind ? h('button.btn', { disabled: busy, onclick: pull }, ic('down'), `Traer ${plural(s.behind, 'commit', 'commits')}`) : null,
@@ -35,7 +35,7 @@ async function goBranch(b) {
   toast(`Estás en ${b}.${how === 'leave' ? ` ${n === 1 ? 'El archivo quedó' : `Los ${n} archivos quedaron`} en ${s.branch}.` : n ? ` ${n === 1 ? 'El archivo vino' : `Los ${n} archivos vinieron`} contigo, sin commit.` : ''}`);
 }
 const hits = (p) => [...new Set(p.data.auto.filter((a) => a.branches.includes(p.data.status.branch)).map((a) => a.domain))].join(' y ');
-function setTab(k) { const p = P[cur]; p.tab = k; draw(); if (k === 'diff') loadDiff(); if (k === 'history') loadCommit(); if (k === 'actions') loadRuns(cur); if (k === 'server') loadServer(); }
+function setTab(k) { const p = P[cur]; p.tab = k; draw(); if (k === 'diff') loadDiff(); if (k === 'history') loadCommit(); if (k === 'actions') loadRuns(cur); if (k === 'server') loadServer(); if (k === 'db') loadDbTab(); }
 async function pushNow() { const rel = cur, web = hits(P[rel]); if (await reviewFirst(rel, null, web)) act('Subiendo a GitHub', () => call('push', rel), 'Subido a GitHub.'); }
 
 // ---------- resumen ----------

@@ -195,6 +195,8 @@ dialog { width: min(700px, 92vw); max-height: 88vh; padding: 0; border: 1px soli
 .grp { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .grp.no { opacity: .6; }
 .grp .stat .icon { width: 24px; height: 24px; }
+.dbnow { display: none; } .dbnow.on { display: grid; gap: 7px; padding: 10px 12px; border-radius: 8px; background: var(--hover); } .dbbar { height: 5px; border-radius: 3px; background: linear-gradient(var(--ok), var(--ok)) 0 0 / var(--w) 100% no-repeat, var(--line); } .dbbar.wait { animation: dbwait 1.4s ease-in-out infinite alternate; } @keyframes dbwait { to { background-position: 100% 0, 0 0; } } @media (prefers-reduced-motion: reduce) { .dbbar.wait { animation: none; } }
+.dbs > header { padding-inline: 0; } .dbmore .link { justify-self: start; } .dbmore { display: grid; gap: 12px; padding-top: 12px; } .dbconn { display: grid; grid-template-columns: 1fr 1fr 90px; gap: 12px; } .filebtn { justify-content: flex-start; min-width: 0; } .sqlname { min-width: 0; text-align: left; } .sqlname:hover b { text-decoration: underline; } .row.wrap { flex-wrap: wrap; }
 details > summary { cursor: pointer; color: var(--mute); }
 .grow-row { display: flex; align-items: center; gap: 4px; }
 .grow-row .moor-n { flex: 1; min-width: 0; }
