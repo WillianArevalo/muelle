@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.7.0", "fecha": "2026-12-25", "por": "Will",
+    "titulo": "Flutter completo",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Levantar una app Flutter la abre en el celular conectado por WiFi. Si no hay ninguno, eliges entre conectar uno, un emulador, Windows o Chrome."},
+      {"tipo": "nuevo", "texto": "Botones Recargar y Reiniciar para ver tus cambios en la app mientras corre, con un aviso si un error del código lo impide."},
+      {"tipo": "nuevo", "texto": "Celulares: vincula con el código de 6 números o conecta por IP y puerto. Quedan guardados para la próxima vez."},
+      {"tipo": "nuevo", "texto": "Más comandos de Flutter: pruebas, APK, paquete para Play Store, iconos, dependencias y limpieza, según el proyecto."},
+      {"tipo": "mejora", "texto": "Si escribes flutter run sin decir dónde, Muelle te pregunta el dispositivo."},
+      {"tipo": "arreglo", "texto": "Las tarjetas de Levantado ya no se salen de la barra ni muestran los puertos internos de Flutter."}
+    ]
+  },
+  {
     "version": "1.6.0", "fecha": "2026-12-24", "por": "Will",
     "titulo": "Lo que está corriendo, primero",
     "cambios": [

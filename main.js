@@ -10,6 +10,8 @@ const AI = require('./lib/ai');
 const GH = require('./lib/actions');
 const L = require('./lib/local');
 const C = require('./lib/celulares');
+const DB = require('./lib/db');
+const VA = require('./lib/version-app');
 const R = require('./lib/repair');
 const W = require('./lib/workflow');
 const V = require('./lib/review');
@@ -118,6 +120,22 @@ function cleanEnv(e, i) {
 
 function planned(rel, b) { if ((cfg.schedule || []).some((x) => x.rel === rel && x.branch === b)) throw new AppError(`Hay un despliegue programado con la rama ${b}. Quítalo primero en Desplegar.`); }
 // ---------- acciones que puede pedir la ventana ----------
+// ---------- bases de datos ----------
+const conn = () => { const d = cfg.db || {}; let pass = ''; if (d.key) try { pass = safeStorage.decryptString(Buffer.from(d.key, 'base64')); } catch {} return { host: '127.0.0.1', port: d.port || 3306, user: d.user || 'root', pass }; };
+const dbDir = () => path.join(process.env.MUELLE_DATA ? app.getPath('userData') : app.getPath('downloads'), 'Bases de datos');
+function dbOf(rel) { const d = dir(rel), e = DB.envOf(d); return e || envs(rel).length || DB.files(d, 6000).length ? { env: e && { name: e.name, host: e.host, port: e.port, user: e.user, local: e.local } } : null; }
+let dbJob = null;
+// Una operación a la vez; lo que va pasando llega por el canal "db".
+async function dbRun(fn) {
+  if (dbJob) throw new AppError('Ya hay una base de datos en proceso. Espera a que termine.');
+  const job = dbJob = { p: null, off: false }; let last = 0;
+  const say = (x) => send('db', x);
+  try { return await fn({ onSpawn: (p) => { job.p = p; }, onStep: (step) => say({ step }), onPart: (part) => { if (Date.now() - last > 150 || part === 1) { last = Date.now(); say({ part }); } }, onSize: (size) => { if (Date.now() - last > 150) { last = Date.now(); say({ size }); } }, stopped: () => job.off }); }
+  catch (e) { if (job.off && !/^Cancelado/.test(e.message)) throw new AppError('Cancelado.'); throw e; }
+  finally { dbJob = null; }
+}
+const sqlFile = (f) => { if (!DB.SQL.test(String(f)) || !fs.existsSync(f)) throw new AppError('Ese archivo SQL ya no está.'); return path.normalize(f); };
+const webUrl = (u) => { u = String(u || '').trim(); if (u && !/^https?:\/\/[^\s"'<>]+$/i.test(u)) throw new AppError('Escribe la dirección completa, por ejemplo http://localhost/phpmyadmin.'); return u; };
 const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch, data);
 
 let fontList;
@@ -442,7 +460,7 @@ const api = {
   async open(rel) {
     const d = dir(rel);
     const [status, branches, log, tracksBuild, activity, web, apart, unsent] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d), G.unsent(d)]);
-    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), auto: D.autoDeploys(d), commands: commands(rel) };
+    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), app: VA.app(d), vals: (proj(rel).local || {}).vals || {}, db: dbOf(rel), auto: D.autoDeploys(d), commands: commands(rel) };
   },
   show: (rel, hash) => G.show(dir(rel), hash),
   report: (groups, period) => AI.report(groups, period, brain(), apiKey()),
@@ -526,8 +544,10 @@ const api = {
     save();
   },
   // Deja listos los comandos con su puerto. Si el puerto está ocupado no hace nada y dice por quién.
+  // Una app Flutter puede correr a la vez en un celular ("app") y en Windows ("win").
   async prepareLocal(rel, { port, device, prep } = {}) {
-    const r = api.recipe(rel), on = r.parts.filter((p) => p.on), d = dir(rel);
+    const r = api.recipe(rel), d = dir(rel), win = r.phone && device === 'windows', live = (p) => jobs.has(`${rel}|local:${p.id}`), again = r.phone && (jobs.has(`${rel}|local:app`) || jobs.has(`${rel}|local:win`));
+    const on = r.parts.filter((p) => p.on).map((p) => (win && p.id === 'app' ? { ...p, id: 'win', app: true, label: 'Windows' } : { ...p, app: p.id === 'app' })).filter((p) => p.app || !again || !live(p));
     if (!on.length) throw new AppError('Elige al menos una parte para levantar.');
     if (on.some((p) => jobs.has(`${rel}|local:${p.id}`))) throw new AppError('Este proyecto ya está levantado desde Muelle.');
     let use = null;
@@ -553,9 +573,9 @@ const api = {
     const bridge = [...new Set(Object.values(r.vals).map((v) => (v.match(/^https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)/) || [])[1]).filter(Boolean))];
     if (r.phone && !['windows', 'chrome', 'edge'].includes(dev)) for (const p of bridge) await L.adb(['-s', dev, 'reverse', `tcp:${p}`, `tcp:${p}`]);
     const fill = (c) => c.replaceAll('{puerto}', use).replaceAll('{dispositivo}', dev);
-    for (const p of on) ready.set(`${rel}|local:${p.id}`, { label: p.label, cmd: fill(p.cmd) + (p.id === 'app' ? defs : ''), long: true });
+    for (const p of on) ready.set(`${rel}|local:${p.id}`, { label: p.label, cmd: fill(p.cmd) + (p.app ? defs : ''), long: true });
     if (prep && r.prep.length) ready.set(`${rel}|local:prep`, { label: 'Instalar dependencias', cmd: r.prep.map((p) => p.cmd).join(' && ') });
-    return { port: use, prep: !!(prep && r.prep.length), term: r.term, parts: on.map((p) => ({ id: 'local:' + p.id, label: p.label })) };
+    return { port: use, prep: !!(prep && r.prep.length), term: r.term && !again, parts: on.map((p) => ({ id: 'local:' + p.id, label: p.label })) };
   },
   // Detiene un servidor de un proyecto aunque se haya levantado desde otra terminal.
   // Si no se reconoce de qué proyecto es, solo se detiene con `any`, que la ventana pide confirmar.
@@ -598,14 +618,58 @@ const api = {
   async phoneOff(id) { if (!/^[\w.:-]+$/.test(id)) throw new AppError('Ese celular no es válido.'); await L.adb(['disconnect', id]); },
   phoneForget(id) { cfg.phones = (cfg.phones || []).filter((p) => p.id !== id); save(); },
   // Decide dónde abrir la app: lo elegido para el proyecto, el celular por WiFi, uno guardado que responda o un emulador ya encendido.
-  async flutterTarget(rel) {
-    const r = api.recipe(rel), v = proj(rel).local || {}, want = r.target;
+  // Con `phone` solo busca un celular o emulador, aunque el proyecto use siempre Windows o Chrome.
+  async flutterTarget(rel, phone) {
+    const r = api.recipe(rel), v = proj(rel).local || {}, want = phone && /^(windows|chrome)$/.test(r.target) ? '' : r.target;
     if (/^(windows|chrome|avd:)/.test(want)) return { id: want, name: want === 'windows' ? 'Windows' : want === 'chrome' ? 'Chrome' : want.slice(4).replace(/_/g, ' ') };
     let d = await api.devices(), x = C.choose(d.list, want, v.last);
     if (!x && !d.list.some((y) => y.state === 'device' && !y.emulator) && d.saved.length) { await api.phoneWake(); d = await api.devices(); x = C.choose(d.list, want, v.last); }
     if (!x && !want) { const e = d.list.filter((y) => y.state === 'device'); if (e.length === 1) x = e[0]; }
     return x ? { id: x.id, name: x.name } : { ask: true };
   },
+  // ---------- bases de datos ----------
+  dbProject(rel) {
+    const d = dir(rel), mine = ((cfg.db || {}).files || {})[rel] || [];
+    return { ...dbOf(rel), files: DB.files(d).map((x) => ({ ...x, full: path.join(d, x.file) })), down: mine.filter((f) => fs.existsSync(f)).map((f) => { const s = fs.statSync(f); return { file: path.basename(f), full: f, size: s.size, at: s.mtimeMs }; }), pma: proj(rel).pma || '' };
+  },
+  async dbHome() { const c = conn(), out = { port: c.port, user: c.user, hasPass: !!c.pass, dir: dbDir(), pma: (cfg.db || {}).pma || '' }; try { return { ...out, ...(await DB.list(c)) }; } catch (e) { return { ...out, fail: { message: e.message, kind: e.kind || '' } }; } },
+  dbConn({ port, user, pass }) {
+    port = +port || 3306; if (port > 65535) throw new AppError('El puerto debe ser un número entre 1 y 65535.');
+    user = String(user || '').trim() || 'root'; if (!/^[\w.-]{1,32}$/.test(user)) throw new AppError('Ese usuario no es válido.');
+    const d = (cfg.db ||= {}); Object.assign(d, { port, user });
+    if (pass !== undefined) { if (pass && !safeStorage.isEncryptionAvailable()) throw new AppError('Windows no me deja cifrar la contraseña, así que no la guardé.'); d.key = pass ? safeStorage.encryptString(String(pass)).toString('base64') : ''; }
+    save();
+  },
+  async dbPick() { const r = await dialog.showOpenDialog(win, { title: 'Archivo SQL', defaultPath: fs.existsSync(dbDir()) ? dbDir() : app.getPath('downloads'), properties: ['openFile'], filters: [{ name: 'Bases de datos SQL', extensions: ['sql', 'gz', 'zip'] }] }); if (r.canceled) return null; const f = sqlFile(r.filePaths[0]); return { full: f, file: path.basename(f), size: fs.statSync(f).size }; },
+  dbCreate: (o) => dbRun((x) => DB.create({ ...conn(), ...(o.port && { port: +o.port }) }, o, { ...x, keep: dbDir() })),
+  dbCancel() { if (!dbJob) return; dbJob.off = true; if (dbJob.p) kill(dbJob.p); },
+  // Descarga la base de un destino por SSH, la del .env del proyecto o una de esta PC.
+  dbDump: ({ rel, env, name }) => dbRun(async (x) => {
+    fs.mkdirSync(dbDir(), { recursive: true });
+    const clean = (s) => String(s).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase(), to = (n) => path.join(dbDir(), `${n}-${DB.stamp()}.sql`);
+    let r;
+    if (rel && env) {
+      const e = envs(rel).find((y) => y.id === env); if (!e || !e.host || !e.path) throw new AppError('Falta completar el servidor de este destino.');
+      x.onStep(`Descargando de ${e.name}`);
+      const s = S.stream(e, DB.REMOTE); r = await DB.toFile(s.p, to(`${clean(path.posix.basename(rel))}-${clean(e.name)}`), { ...x, unzip: true, input: s.input });
+      if (r.code !== 0) { const h = s.why(r.code, r.err); throw new AppError(h ? h[0] : /SIN_ENV/.test(r.err) ? 'Esa carpeta del servidor no tiene .env.' : /SIN_MYSQL/.test(r.err) ? 'Ese destino no usa MySQL.' : /Access denied/i.test(r.err) ? 'La base de datos del servidor no aceptó el usuario de su .env.' : 'No se pudo descargar la base de datos.', r.err, h && h[1]); }
+    } else {
+      const e = rel ? DB.envOf(dir(rel)) : null; if (rel && !e) throw new AppError('Este proyecto no tiene una base MySQL en su .env.');
+      const n = e ? e.name : DB.checkName(name); x.onStep(`Descargando ${n}`); r = await DB.dump(e || conn(), n, to(clean(n)), x);
+    }
+    if (rel) { const f = ((cfg.db ||= {}).files ||= {}); f[rel] = [r.file, ...(f[rel] || [])].filter((y) => fs.existsSync(y)).slice(0, 20); save(); }
+    return { full: r.file, file: path.basename(r.file), size: r.size };
+  }),
+  dbShow: (f) => shell.showItemInFolder(sqlFile(f)),
+  async dbOpen(f) { const e = await shell.openPath(sqlFile(f)); if (e) throw new AppError('Windows no tiene un programa para abrir ese archivo.', e); },
+  dbSetPma(url, rel) { url = webUrl(url); if (rel) { dir(rel); proj(rel).pma = url; } else (cfg.db ||= {}).pma = url; save(); },
+  dbPma: () => DB.pma((cfg.db || {}).pma),
+  async dbWeb(name, rel) {
+    if (rel) { const u = webUrl(proj(rel).pma); return u && shell.openExternal(u); }
+    const x = await DB.pma((cfg.db || {}).pma); if (!x.ok) throw new AppError(x.why);
+    return shell.openExternal(x.url + (name ? `index.php?route=/database/structure&db=${encodeURIComponent(name)}` : ''));
+  },
+  setAppVersion: (rel, v) => VA.setVersion(dir(rel), v),
   setTarget(rel, target) { dir(rel); (proj(rel).local ||= { parts: [] }).target = String(target || '').slice(0, 120); save(); },
   // Muestra en el explorador lo que se acaba de compilar.
   showBuilt(rel, file) {
