@@ -91,6 +91,7 @@ async function select(rel, tab) {
   await refresh(rel);
   if (p.tab === 'server' && rel === cur) loadServer();
   if (p.tab === 'db' && rel === cur) loadDbTab(rel);
+  if (p.tab === 'prs' && rel === cur && !PQ[rel]) loadPrs(rel);
   call('fetch', rel).then((ok) => ok && refresh(rel)).catch(() => {});
 }
 async function refresh(rel = cur) {

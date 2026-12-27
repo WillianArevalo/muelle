@@ -8,6 +8,8 @@ const D = require('./lib/detect');
 const S = require('./lib/ssh');
 const AI = require('./lib/ai');
 const GH = require('./lib/actions');
+const PR = require('./lib/prs');
+const RL = require('./lib/release');
 const L = require('./lib/local');
 const C = require('./lib/celulares');
 const DB = require('./lib/db');
@@ -463,7 +465,7 @@ const api = {
   async open(rel) {
     const d = dir(rel);
     const [status, branches, log, tracksBuild, activity, web, apart, unsent] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d), G.unsent(d)]);
-    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), app: VA.app(d), vals: (proj(rel).local || {}).vals || {}, db: dbOf(rel), auto: D.autoDeploys(d), commands: commands(rel) };
+    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), app: VA.app(d), release: /^https:\/\/github\.com\//.test(web) ? RL.app(d) : null, vals: (proj(rel).local || {}).vals || {}, db: dbOf(rel), auto: D.autoDeploys(d), commands: commands(rel) };
   },
   show: (rel, hash) => G.show(dir(rel), hash),
   report: (groups, period) => AI.report(groups, period, brain(), apiKey()),
@@ -478,6 +480,17 @@ const api = {
   compareBranches: (rel, a, b) => B.compare(dir(rel), a, b),
   async bring(rel, from, to, push) { const r = await B.bring(dir(rel), from, to, push); if (r.pushed) watchRun(rel, r.sha); return r; },
   openMerge: (rel, from, to) => B.open(dir(rel), from, to),
+  prs: async (rel) => PR.list(await G.webUrl(dir(rel))),
+  pr: async (rel, n) => PR.detail(await G.webUrl(dir(rel)), n),
+  prDraft: (rel, from, to) => PR.draft(dir(rel), from, to),
+  prText: (rel, commits) => { dir(rel); return AI.prText(commits, brain(), apiKey()); },
+  prCreate: async (rel, o) => PR.create(dir(rel), await G.webUrl(dir(rel)), o),
+  async prMerge(rel, o) { const r = await PR.merge(dir(rel), await G.webUrl(dir(rel)), o); if (r.sha) watchRun(rel, r.sha); return r; },
+  prClose: async (rel, n) => PR.close(await G.webUrl(dir(rel)), n),
+  async prWeb(rel, n) { const [o, r] = PR.slug(await G.webUrl(dir(rel))); if (+n > 0) return shell.openExternal(`https://github.com/${o}/${r}/pull/${+n}`); },
+  relPlan: (rel, from, main) => RL.plan(dir(rel), from, main),
+  relNotes: (rel, commits) => { dir(rel); return RL.notes(commits, brain(), apiKey()); },
+  relPublish: async (rel, o, main) => RL.publish(dir(rel), await G.webUrl(dir(rel)), o, main),
   aboutBranch: (rel, b) => N.about(dir(rel), b),
   async renameBranch(rel, from, to, cloud) {
     planned(rel, from);
