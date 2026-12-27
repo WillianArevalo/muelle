@@ -4,13 +4,14 @@ const KIND = { new: 'nuevo', edit: 'editado', del: 'eliminado', move: 'movido', 
 const shipText = (s) => (s.missed ? 'No se hizo' : !s.ok ? 'Falló' : s.back ? 'Vuelta atrás' : s.pushed ? 'Subido' : 'Desplegado');
 const ibtn = (icon, label, fn) => h('button.btn.sq', { onclick: fn, title: label, 'aria-label': label }, ic(icon));
 
+const gitHub = (d) => /^https:\/\/github\.com\//.test(d.web || '');
 function drawProject(p) {
   const it = proj(cur), d = p.data, s = d.status, busy = !!p.busy, todo = it.tasks.filter((t) => !t.done).length;
   const branch = picker({ id: 'branch', label: 'Rama', icon: 'branch', disabled: busy, value: s.branch, opts: [...new Set([s.branch, ...d.branches])].map((b) => [b, b]), on: (b) => b !== s.branch && goBranch(b), tools: branchTools,
     extra: (q) => (d.branches.includes(q) ? null : { label: q ? `Crear rama "${q}"` : 'Crear rama nueva', do: () => newBranch(s.branch, q) }) });
-  const tabs = [['sum', 'Resumen'], ['diff', 'Cambios', s.files.length], ['history', 'Commits'], ['ship', 'Desplegar'], ...(d.actions ? [['actions', 'GitHub Actions']] : []), ...(d.envs.length || d.sites.length ? [['server', 'Servidor']] : []), ...(d.db ? [['db', 'Base de datos']] : []), ['cmds', 'Comandos'], ['tasks', 'Pendientes', todo]];
-  if ((p.tab === 'db' && !d.db) || (p.tab === 'actions' && !d.actions) || (p.tab === 'server' && !d.envs.length && !d.sites.length)) p.tab = 'sum';
-  const pane = { db: dbPane, server: serverPane, actions: actionsPane, sum: sumPane, diff: diffPane, history: historyPane, ship: shipPane, cmds: cmdPane, tasks: taskPane }[p.tab];
+  const tabs = [['sum', 'Resumen'], ['diff', 'Cambios', s.files.length], ['history', 'Commits'], ['ship', 'Desplegar'], ...(gitHub(d) ? [['prs', 'Pull requests', ((PQ[cur] || {}).d || { open: [] }).open.length]] : []), ...(d.actions ? [['actions', 'GitHub Actions']] : []), ...(d.envs.length || d.sites.length ? [['server', 'Servidor']] : []), ...(d.db ? [['db', 'Base de datos']] : []), ['cmds', 'Comandos'], ['tasks', 'Pendientes', todo]];
+  if ((p.tab === 'prs' && !gitHub(d)) || (p.tab === 'db' && !d.db) || (p.tab === 'actions' && !d.actions) || (p.tab === 'server' && !d.envs.length && !d.sites.length)) p.tab = 'sum';
+  const pane = { prs: prsPane, db: dbPane, server: serverPane, actions: actionsPane, sum: sumPane, diff: diffPane, history: historyPane, ship: shipPane, cmds: cmdPane, tasks: taskPane }[p.tab];
   return h('div.proj-page',
     h('header', h('button.tilebtn', { title: 'Cambiar icono', 'aria-label': 'Cambiar icono', onclick: () => iconBox(it) }, tile(it, true)), h('div.grow', h('h1.cut', it.name), it.group || d.app ? h('p.hint.cut', d.app ? verChip(d.app) : null, it.group) : null), upButton(cur), branch, d.branches.length > 1 ? h('button.btn.sq', { id: 'ramas', disabled: busy || s.merging, onclick: ramasBox, title: 'Llevar cambios entre ramas', 'aria-label': 'Llevar cambios entre ramas' }, ic('merge')) : null,
       s.behind ? h('button.btn', { disabled: busy, onclick: pull }, ic('down'), `Traer ${plural(s.behind, 'commit', 'commits')}`) : null,
@@ -18,7 +19,7 @@ function drawProject(p) {
       h('div.group', ibtn('code', 'Abrir en VS Code', () => call('code', cur).catch(showError)), ibtn('term', 'Abrir terminal', () => call('terminal', cur).catch(showError)), ibtn('folder', 'Abrir carpeta', () => call('folder', cur)), d.web ? ibtn('github', 'Abrir en GitHub', () => call('web', cur).catch(showError)) : null)),
     h('div.tabs', { role: 'tablist' }, tabs.map(([k, t, n]) => h('button', { role: 'tab', id: 'tab-' + k, 'aria-selected': String(p.tab === k), onclick: () => setTab(k) }, t, n ? h('span.n', String(n)) : null))),
     s.merging ? h('div.note.bad', h('span.grow', s.conflict ? 'Hay conflictos por resolver. Ábrelos en VS Code, guarda y haz commit de todo.' : 'Hay una combinación a medias. Haz commit de todo para terminarla.'), h('button.link', { disabled: busy, onclick: () => act('Cancelando', (_, rel) => call('abortMerge', rel), 'Combinación cancelada.') }, 'Cancelar combinación')) : null,
-    p.tab === 'diff' || d.apart.some((a) => a.branch === s.branch) ? apartNotes(p, busy) : null, p.tab === 'actions' ? flowNotes(p, busy) : null,
+    dbNote(p), p.tab === 'diff' || d.apart.some((a) => a.branch === s.branch) ? apartNotes(p, busy) : null, p.tab === 'actions' ? flowNotes(p, busy) : null,
     pane(p, busy, it));
 }
 // Los archivos sin commit no son de ninguna rama: al cambiar, se pregunta si van contigo o se quedan.
@@ -35,7 +36,7 @@ async function goBranch(b) {
   toast(`Estás en ${b}.${how === 'leave' ? ` ${n === 1 ? 'El archivo quedó' : `Los ${n} archivos quedaron`} en ${s.branch}.` : n ? ` ${n === 1 ? 'El archivo vino' : `Los ${n} archivos vinieron`} contigo, sin commit.` : ''}`);
 }
 const hits = (p) => [...new Set(p.data.auto.filter((a) => a.branches.includes(p.data.status.branch)).map((a) => a.domain))].join(' y ');
-function setTab(k) { const p = P[cur]; p.tab = k; draw(); if (k === 'diff') loadDiff(); if (k === 'history') loadCommit(); if (k === 'actions') loadRuns(cur); if (k === 'server') loadServer(); if (k === 'db') loadDbTab(); }
+function setTab(k) { const p = P[cur]; p.tab = k; draw(); if (k === 'diff') loadDiff(); if (k === 'history') loadCommit(); if (k === 'actions') loadRuns(cur); if (k === 'server') loadServer(); if (k === 'db') loadDbTab(); if (k === 'prs') loadPrs(cur); }
 async function pushNow() { const rel = cur, web = hits(P[rel]); if (await reviewFirst(rel, null, web)) act('Subiendo a GitHub', () => call('push', rel), 'Subido a GitHub.'); }
 
 // ---------- resumen ----------
@@ -181,7 +182,8 @@ function shipPane(p, busy, it) {
       h('div',
         h('section.block', h('div.row', ready ? h('button.btn.go', { onclick: deploy, disabled: busy || run.active }, `Desplegar en ${e.name}`) : h('button.btn.go', { onclick: () => editEnv(e) }, 'Completar servidor'),
           run.active ? null : h('button.btn', { disabled: busy, onclick: () => planBox().catch(showError) }, ic('clock'), 'Programar'),
-          run.active ? h('button.btn', { onclick: () => call('cancel', cur) }, ic('stop'), 'Cancelar') : h('button.btn', { disabled: busy, onclick: () => editEnv(e) }, 'Editar'), e.domain ? h('button.btn', { onclick: () => call('site', e.domain) }, ic('web'), 'Ver sitio') : null),
+          run.active ? h('button.btn', { onclick: () => call('cancel', cur) }, ic('stop'), 'Cancelar') : h('button.btn', { disabled: busy, onclick: () => editEnv(e) }, 'Editar'), ready && !run.active ? h('button.btn', { id: 'check', disabled: busy || ((p.checks || {})[e.id] || {}).busy, title: 'Comprueba que el servidor tenga todo lo que necesita, sin cambiar nada', onclick: () => checkEnv(e) }, ic('shield'), 'Revisar') : null, e.domain ? h('button.btn', { onclick: () => call('site', e.domain) }, ic('web'), 'Ver sitio') : null),
+          ready && !run.active ? checkBlock(p, e, busy) : null,
           ready ? entregaBlock(p, e, busy || run.active) : null,
           run.result ? h('div.row', h('p.result.' + (run.result.ok ? 'ok' : 'bad'), { role: 'status' }, run.result.text), run.result.kind === 'key' ? h('button.link', { onclick: () => keySetup(e) }, 'Entrar sin contraseña') : null) : null,
           run.result && !run.result.ok && !run.active ? [h('div.row', problemBtns(cur, 's' + e.id, { kind: 'ship', env: e.id, text: run.result.text, log: p.log }, true)), helpBlock(p, 's' + e.id)] : null,

@@ -9,7 +9,7 @@ const tbYes = (v) => (v === null ? null : v === '0' ? 'No' : v === '1' ? 'Sí' :
 
 // Abre la base `name`; con `rel` usa la conexión del .env de ese proyecto.
 function tbOpen(name, rel = '') {
-  Object.assign(TB, { at: { name, rel }, from: cur ? { rel: cur } : null, list: null, table: '', d: null, tq: '', err: null });
+  Object.assign(TB, { at: { name, rel }, from: cur ? { rel: cur } : null, was: TQ.on = false, list: null, table: '', d: null, tq: '', err: null });
   tbReset(); cur = null; view = 'db'; drawList(); draw(); tbLoad();
 }
 function tbBack() { const f = TB.from; TB.at = null; TB.seq++; if (f) return select(f.rel, 'db'); dbPage(); }
@@ -21,7 +21,7 @@ async function tbLoad() {
   if (!TB.table && TB.list.length) return tbGo(TB.list[0].name);
   if (tbOn()) draw(); if (TB.table) tbFetch();
 }
-function tbGo(table, where) { tbReset(); TB.table = table; TB.d = null; if (where) TB.where = where; draw(); return tbFetch(); }
+function tbGo(table, where) { TQ.on = false; tbReset(); TB.table = table; TB.d = null; if (where) TB.where = where; draw(); return tbFetch(); }
 async function tbFetch() {
   const n = ++TB.seq, at = TB.at; TB.busy = true; TB.err = null; if (tbOn()) draw();
   try {
@@ -38,16 +38,16 @@ const tbSearch = (v) => { TB.q = v; clearTimeout(tbWait); tbWait = setTimeout(()
 // ---------- pantalla ----------
 function tbView() {
   const l = TB.list || [], low = (TB.tq || '').toLowerCase(), shown = l.filter((x) => x.name.toLowerCase().includes(low)), d = TB.d;
-  return h('div.tb', h('header.tb-h', h('button.icon', { title: 'Volver', 'aria-label': 'Volver', onclick: tbBack }, ic('back')), h('div.grow', h('h1.cut', TB.at.name), h('p.hint', TB.list ? `${tables(l.length)} en esta PC` : 'Abriendo…')), h('button.btn', { onclick: tbLoad, disabled: TB.busy }, ic('sync'), 'Actualizar')),
+  return h('div.tb', h('header.tb-h', h('button.icon', { title: 'Volver', 'aria-label': 'Volver', onclick: tbBack }, ic('back')), h('div.grow', h('h1.cut', TB.at.name), h('p.hint', TB.list ? `${tables(l.length)} en esta PC` : 'Abriendo…')), h('button.btn', { id: 'tbchg', onclick: tbChanges }, ic('history'), 'Cambios recientes'), h('button.btn', { id: 'tbqry', 'aria-pressed': String(TQ.on), onclick: () => (TQ.on ? ((TQ.on = false), draw()) : tqOpen()) }, ic('sql'), 'Consultas'), h('button.btn', { onclick: tbLoad, disabled: TB.busy }, ic('sync'), 'Actualizar')),
     h('div.cols', h('section.left', { 'aria-label': 'Tablas' }, h('div.bar', h('input.grow', { type: 'text', id: 'tbq', value: TB.tq || '', placeholder: 'Buscar tabla', 'aria-label': 'Buscar tabla', spellcheck: false, oninput: (e) => { TB.tq = e.target.value; draw(); } })),
-      h('nav.tb-list', { 'data-keep': 'tbl', 'aria-label': 'Tablas' }, shown.length ? shown.map((x) => h('button.tb-t', { 'aria-current': String(x.name === TB.table), title: x.view ? 'Vista: solo se puede ver' : `Unas ${tbRows(x.rows)}, ${bytes(x.size)}`, onclick: () => tbGo(x.name) }, ic(x.view ? 'show' : 'table'), h('span.grow.cut', x.name), x.view ? h('small', 'vista') : x.rows ? h('small', tbNum(x.rows)) : null)) : h('p.none', l.length ? 'Ninguna coincide.' : TB.list && !TB.err ? 'Esta base no tiene tablas.' : ''))),
-    h('section.tb-main', { 'aria-label': TB.table || 'Datos' }, TB.table ? tbBar(d) : null, TB.err ? h('p.tip', TB.err.message) : null, !d ? (TB.err || (TB.list && !TB.table) ? null : h('p.none', 'Leyendo los datos…')) : tbGrid(d), d ? tbFoot(d) : null)));
+      h('nav.tb-list', { 'data-keep': 'tbl', 'aria-label': 'Tablas' }, shown.length ? shown.map((x) => h('button.tb-t', { 'aria-current': String(!TQ.on && x.name === TB.table), title: x.view ? 'Vista: solo se puede ver' : `Unas ${tbRows(x.rows)}, ${bytes(x.size)}`, onclick: () => tbGo(x.name) }, ic(x.view ? 'show' : 'table'), h('span.grow.cut', x.name), x.view ? h('small', 'vista') : x.rows ? h('small', tbNum(x.rows)) : null)) : h('p.none', l.length ? 'Ninguna coincide.' : TB.list && !TB.err ? 'Esta base no tiene tablas.' : ''))),
+    TQ.on ? tqView() : h('section.tb-main', { 'aria-label': TB.table || 'Datos' }, TB.table ? tbBar(d) : null, TB.err ? h('p.tip', TB.err.message) : null, !d ? (TB.err || (TB.list && !TB.table) ? null : h('p.none', 'Leyendo los datos…')) : tbGrid(d), d ? tbFoot(d) : null)));
 }
 function tbBar(d) {
   const n = TB.marks.size, can = d && !d.view, sql = (part) => tbSql(part);
   return h('div.tb-bar', h('div.row', h('input.grow', { type: 'text', id: 'tbs', value: TB.q || '', placeholder: `Buscar en ${TB.table}`, 'aria-label': `Buscar en ${TB.table}`, spellcheck: false, oninput: (e) => tbSearch(e.target.value) }),
     h('button.btn', { disabled: !d, onclick: () => tbFilter() }, ic('filter'), 'Filtrar'),
-    h('button.btn', { disabled: !d || !!DBS.now, title: 'Descargar el SQL de esta tabla', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom + 4, d.view ? [{ icon: 'code', label: 'Solo la estructura', do: () => sql('make') }] : [{ icon: 'download', label: 'Estructura y datos', do: () => sql('all') }, { icon: 'code', label: 'Solo la estructura', do: () => sql('make') }, { icon: 'list', label: 'Solo los datos', do: () => sql('data') }]); } }, ic('download'), 'SQL'),
+    h('button.btn', { disabled: !d || !!DBS.now, title: 'Descargar esta tabla', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); const xls = { icon: 'sheet', label: TB.q || TB.where.length ? 'Excel, solo lo filtrado' : 'Excel', do: () => tbExcel({ table: TB.table, q: TB.q, where: TB.where, sort: TB.sort, desc: TB.desc }) }; openMenu(r.left, r.bottom + 4, d.view ? [xls, { icon: 'code', label: 'SQL, solo la estructura', do: () => sql('make') }] : [xls, { icon: 'download', label: 'SQL, estructura y datos', do: () => sql('all') }, { icon: 'code', label: 'SQL, solo la estructura', do: () => sql('make') }, { icon: 'list', label: 'SQL, solo los datos', do: () => sql('data') }]); } }, ic('download'), 'Descargar'),
     n ? h('button.btn.danger', { id: 'tbdel', onclick: () => tbRemove([...TB.marks.values()]) }, ic('trash'), `Borrar ${tbRows(n)}`) : h('button.btn.pri', { id: 'tbnew', disabled: !can, onclick: () => tbForm() }, ic('plus'), 'Agregar')),
     TB.where.length ? h('div.chips', TB.where.map((f, i) => h('span.chip', h('button', { title: 'Cambiar filtro', onclick: () => tbFilter(i) }, `${f.col} ${TBOPS[f.op]}${/^(null|some)$/.test(f.op) ? '' : ` ${f.show || f.value}`}`), h('button.icon', { title: 'Quitar filtro', 'aria-label': `Quitar filtro de ${f.col}`, onclick: () => tbAgain({ where: TB.where.filter((_, j) => j !== i) }) }, ic('x')))), TB.where.length > 1 ? h('button.link', { onclick: () => tbAgain({ where: [] }) }, 'Quitar todos') : null) : null,
     d && !d.view && !d.key.length ? h('p.tip', 'Esta tabla no tiene una llave que distinga cada fila. Puedes ver y agregar, pero no editar ni borrar.') : d && d.view ? h('p.hint', 'Es una vista: muestra datos de otras tablas y no se edita aquí.') : null);
@@ -137,8 +137,8 @@ async function tbForm(key) {
   const title = key ? `${table}, ${d.key.map((n) => key[n]).join(' y ')}`.slice(0, 90) : `Agregar a ${table}`;
   const send = async (btn) => {
     btn.disabled = true; out.textContent = '';
-    try { await call('dbSave', at, table, { key, set, old: key ? Object.fromEntries(Object.keys(set).map((n) => [n, old[n]])) : undefined }); } catch (e) { btn.disabled = false; if (!$('#dlg').open) return showError(e); form(); out.textContent = e.message; return; }
-    closeDlg(); toast(key ? 'Cambios guardados.' : `Fila agregada a ${table}.`); if (TB.at === at) { if (!key) TB.page = 0; tbFetch(); }
+    let r; try { r = await call('dbSave', at, table, { key, set, old: key ? Object.fromEntries(Object.keys(set).map((n) => [n, old[n]])) : undefined }); } catch (e) { btn.disabled = false; if (!$('#dlg').open) return showError(e); form(); out.textContent = e.message; return; }
+    closeDlg(); toast(key ? 'Cambios guardados.' : `Fila agregada a ${table}.`, r.undo ? { label: 'Deshacer', action: () => tbUndo(r.undo, at) } : {}); if (TB.at === at) { if (!key) TB.page = 0; tbFetch(); }
   };
   const review = () => {
     const l = d.cols.filter((c) => c.name in set); if (!l.length) { out.textContent = 'No cambiaste nada.'; return; }
@@ -153,8 +153,13 @@ async function tbForm(key) {
 async function tbRemove(keys) {
   const at = TB.at, table = TB.table; let l; try { l = await call('dbImpact', at, table, keys); } catch (e) { return showError(e); }
   const n = keys.length, stop = l.filter((x) => /RESTRICT|NO ACTION/i.test(x.rule));
-  const ok = await confirmBox(`¿Borrar ${tbRows(n)} de ${table}?`, [...l.map((x) => (/CASCADE/i.test(x.rule) ? `También se ${x.n === 1 ? 'borra' : 'borran'} ${tbRows(x.n)} de ${x.table}, y lo que dependa de ellas.` : /SET/i.test(x.rule) ? `${tbRows(x.n)} de ${x.table} ${x.n === 1 ? 'queda' : 'quedan'} sin esta relación.` : `${tbRows(x.n)} de ${x.table} ${x.n === 1 ? 'depende' : 'dependen'} de esto. MySQL no dejará borrar hasta que ${x.n === 1 ? 'la quites' : 'las quites'}.`)), stop.length ? '' : 'No se puede deshacer.'].filter(Boolean), stop.length ? [] : [{ label: `Borrar ${tbRows(n)}`, value: 1, cls: '.danger' }]);
+  const ok = await confirmBox(`¿Borrar ${tbRows(n)} de ${table}?`, [...l.map((x) => (/CASCADE/i.test(x.rule) ? `También se ${x.n === 1 ? 'borra' : 'borran'} ${tbRows(x.n)} de ${x.table}, y lo que dependa de ellas.` : /SET/i.test(x.rule) ? `${tbRows(x.n)} de ${x.table} ${x.n === 1 ? 'queda' : 'quedan'} sin esta relación.` : `${tbRows(x.n)} de ${x.table} ${x.n === 1 ? 'depende' : 'dependen'} de esto. MySQL no dejará borrar hasta que ${x.n === 1 ? 'la quites' : 'las quites'}.`)), stop.length ? '' : 'Muelle guarda una copia y podrás deshacerlo.'].filter(Boolean), stop.length ? [] : [{ label: `Borrar ${tbRows(n)}`, value: 1, cls: '.danger' }]);
   if (!ok) return;
-  try { const k = await call('dbRemove', at, table, keys); toast(k === n ? `Se borraron ${tbRows(k)}.`.replace('borraron 1 fila', 'borró 1 fila') : `Se borraron ${tbRows(k)} de ${n}. Las demás ya no existían.`); } catch (e) { return showError(e); }
+  let r; try { r = await call('dbRemove', at, table, keys); } catch (e) {
+    if (e.kind !== 'noundo') return showError(e);
+    if (!(await confirmBox('Esto no se podrá deshacer', [e.message, 'Si no estás seguro, descarga antes el SQL de la base.'], [{ label: 'Borrar sin copia', value: 1, cls: '.danger' }]))) return;
+    try { r = await call('dbRemove', at, table, keys, true); } catch (x) { return showError(x); }
+  }
+  { const k = r.n; toast(k === n ? `Se borraron ${tbRows(k)}.`.replace('borraron 1 fila', 'borró 1 fila') : `Se borraron ${tbRows(k)} de ${n}. Las demás ya no existían.`, r.undo ? { label: 'Deshacer', action: () => tbUndo(r.undo, at) } : {}); }
   if (TB.at === at) { TB.marks.clear(); tbFetch(); }
 }

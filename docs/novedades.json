@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.10.0", "fecha": "2026-12-26", "por": "Will",
+    "titulo": "Pull requests, revisión del servidor y pruebas",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Crea, revisa y une pull requests desde Muelle. Siempre ves hacia qué rama van, con un aviso si es directo a la principal."},
+      {"tipo": "nuevo", "texto": "Publicar versión: sube el número, propone las novedades con IA y abre el pull request."},
+      {"tipo": "nuevo", "texto": "Revisar, en Desplegar, comprueba el servidor completo antes de desplegar y dice cómo arreglar lo que falle."},
+      {"tipo": "nuevo", "texto": "Una franja roja avisa cuando un proyecto usa en tu PC la base de datos de un servidor."},
+      {"tipo": "nuevo", "texto": "Deshaz lo que edites o borres en tus datos, desde el aviso o en Cambios recientes, durante 30 días."},
+      {"tipo": "nuevo", "texto": "Al importar una base puedes cambiar correos, teléfonos, nombres y contraseñas por datos inventados."},
+      {"tipo": "nuevo", "texto": "Escribe consultas SQL de solo lectura y guárdalas para usarlas después."},
+      {"tipo": "nuevo", "texto": "Exporta a Excel una tabla, lo que filtraste o el resultado de una consulta."},
+      {"tipo": "nuevo", "texto": "Abre un proyecto levantado en su propia ventana, con las herramientas del navegador al lado y sin mezclar sus datos con los de otros."}
+    ]
+  },
+  {
     "version": "1.9.0", "fecha": "2026-12-26", "por": "Will",
     "titulo": "Ver y editar tus datos",
     "cambios": [

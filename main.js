@@ -7,17 +7,23 @@ const G = require('./lib/git');
 const D = require('./lib/detect');
 const S = require('./lib/ssh');
 const AI = require('./lib/ai');
+const PW = require('./lib/prueba');
 const GH = require('./lib/actions');
+const PR = require('./lib/prs');
+const RL = require('./lib/release');
 const L = require('./lib/local');
 const C = require('./lib/celulares');
 const DB = require('./lib/db');
 const TB = require('./lib/tables');
+const CB = require('./lib/cambios');
+const CS = require('./lib/consultas');
 const VA = require('./lib/version-app');
 const R = require('./lib/repair');
 const W = require('./lib/workflow');
 const V = require('./lib/review');
 const E = require('./lib/entrega');
 const SV = require('./lib/server');
+const RV = require('./lib/revisar');
 const OC = require('./lib/opencode');
 const HB = require('./lib/github');
 const U = require('./lib/update');
@@ -123,6 +129,7 @@ function planned(rel, b) { if ((cfg.schedule || []).some((x) => x.rel === rel &&
 // ---------- acciones que puede pedir la ventana ----------
 // ---------- bases de datos ----------
 const conn = () => { const d = cfg.db || {}; let pass = ''; if (d.key) try { pass = safeStorage.decryptString(Buffer.from(d.key, 'base64')); } catch {} return { host: '127.0.0.1', port: d.port || 3306, user: d.user || 'root', pass }; };
+const undoDir = () => path.join(app.getPath('userData'), 'deshacer');
 const dbDir = () => path.join(process.env.MUELLE_DATA ? app.getPath('userData') : app.getPath('downloads'), 'Bases de datos');
 // Base abierta en el gestor: la del .env de un proyecto o una de la conexión de Ajustes.
 function dbAt(a) { const name = TB.own(a && a.name); if (!a.rel) return [conn(), name]; const e = DB.envOf(dir(a.rel)); if (!e || !e.local) throw new AppError('El .env de este proyecto ya no usa una base de esta PC.'); return [e, name]; }
@@ -463,7 +470,7 @@ const api = {
   async open(rel) {
     const d = dir(rel);
     const [status, branches, log, tracksBuild, activity, web, apart, unsent] = await Promise.all([G.status(d), G.branches(d), G.log(d, 300), G.tracksBuild(d), G.activity(d, 90), G.webUrl(d), G.apart(d), G.unsent(d)]);
-    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), app: VA.app(d), vals: (proj(rel).local || {}).vals || {}, db: dbOf(rel), auto: D.autoDeploys(d), commands: commands(rel) };
+    return { apart, unsent, actions: D.hasActions(d), flows: W.audit(d), sites: sitesOf(rel), status, branches, log, tracksBuild, activity, web, info: D.info(d), envs: envs(rel), app: VA.app(d), release: /^https:\/\/github\.com\//.test(web) ? RL.app(d) : null, vals: (proj(rel).local || {}).vals || {}, db: dbOf(rel), auto: D.autoDeploys(d), commands: commands(rel) };
   },
   show: (rel, hash) => G.show(dir(rel), hash),
   report: (groups, period) => AI.report(groups, period, brain(), apiKey()),
@@ -478,6 +485,17 @@ const api = {
   compareBranches: (rel, a, b) => B.compare(dir(rel), a, b),
   async bring(rel, from, to, push) { const r = await B.bring(dir(rel), from, to, push); if (r.pushed) watchRun(rel, r.sha); return r; },
   openMerge: (rel, from, to) => B.open(dir(rel), from, to),
+  prs: async (rel) => PR.list(await G.webUrl(dir(rel))),
+  pr: async (rel, n) => PR.detail(await G.webUrl(dir(rel)), n),
+  prDraft: (rel, from, to) => PR.draft(dir(rel), from, to),
+  prText: (rel, commits) => { dir(rel); return AI.prText(commits, brain(), apiKey()); },
+  prCreate: async (rel, o) => PR.create(dir(rel), await G.webUrl(dir(rel)), o),
+  async prMerge(rel, o) { const r = await PR.merge(dir(rel), await G.webUrl(dir(rel)), o); if (r.sha) watchRun(rel, r.sha); return r; },
+  prClose: async (rel, n) => PR.close(await G.webUrl(dir(rel)), n),
+  async prWeb(rel, n) { const [o, r] = PR.slug(await G.webUrl(dir(rel))); if (+n > 0) return shell.openExternal(`https://github.com/${o}/${r}/pull/${+n}`); },
+  relPlan: (rel, from, main) => RL.plan(dir(rel), from, main),
+  relNotes: (rel, commits) => { dir(rel); return RL.notes(commits, brain(), apiKey()); },
+  relPublish: async (rel, o, main) => RL.publish(dir(rel), await G.webUrl(dir(rel)), o, main),
   aboutBranch: (rel, b) => N.about(dir(rel), b),
   async renameBranch(rel, from, to, cloud) {
     planned(rel, from);
@@ -667,9 +685,26 @@ const api = {
   dbRows: (a, t, o) => TB.rows(...dbAt(a), String(t), o || {}),
   dbRow: (a, t, key) => TB.row(...dbAt(a), String(t), key),
   dbChoices: (a, t, c, q) => TB.choices(...dbAt(a), String(t), String(c), q),
-  dbSave: (a, t, o) => TB.save(...dbAt(a), String(t), o || {}),
+  dbSave: (a, t, o) => CB.save(undoDir(), ...dbAt(a), String(t), o || {}),
   dbImpact: (a, t, keys) => TB.impact(...dbAt(a), String(t), keys),
-  dbRemove: (a, t, keys) => TB.remove(...dbAt(a), String(t), keys),
+  dbRemove: (a, t, keys, force) => CB.remove(undoDir(), ...dbAt(a), String(t), keys, { force: !!force }),
+  dbChanges: (a) => CB.list(undoDir(), ...dbAt(a)),
+  dbUndo: (a, id) => CB.undo(undoDir(), ...dbAt(a), String(id)),
+  dbQuery: (a, sql) => CS.query(...dbAt(a), sql),
+  dbQueries: (a) => { const [, n] = dbAt(a); return (cfg.queries || []).filter((q) => q.db === n); },
+  dbQuerySave(a, { id, name, sql }) {
+    const [, n] = dbAt(a), l = (cfg.queries ||= []); name = String(name || '').trim().slice(0, 80); sql = CS.clean(sql); if (!name) throw new AppError('Escribe un nombre para la consulta.');
+    const had = l.find((q) => q.id === id && q.db === n); if (had) Object.assign(had, { name, sql }); else l.push({ id: id = Date.now().toString(36), db: n, name, sql }); save(); return id;
+  },
+  dbQueryRemove(a, id) { const [, n] = dbAt(a); cfg.queries = (cfg.queries || []).filter((q) => !(q.id === id && q.db === n)); save(); },
+  // Excel de una tabla con sus filtros, o del resultado de una consulta.
+  dbExcel: (a, o) => dbRun(async (x) => {
+    const [c, name] = dbAt(a), t = o.table && String(o.table); x.onStep('Preparando el Excel');
+    const d = t ? await CS.table(c, name, t, o) : await CS.query(c, name, o.sql, CS.MOST); if (d.more) throw new AppError(`El resultado pasa de ${CS.MOST.toLocaleString('es')} filas. Agrega un filtro.`); if (!d.cols.length) throw new AppError('No hay datos para exportar.');
+    fs.mkdirSync(dbDir(), { recursive: true }); const f = path.join(dbDir(), `${`${name}-${t || o.name || 'consulta'}`.replace(/[^\w.-]+/g, '-').toLowerCase()}-${DB.stamp()}.xlsx`); fs.writeFileSync(f, CS.xlsx(d, t || o.name || 'Consulta'));
+    return { full: f, file: path.basename(f), size: fs.statSync(f).size, rows: d.rows.length };
+  }),
+  async dbExcelOpen(f) { if (!/\.xlsx$/i.test(String(f)) || path.dirname(path.normalize(f)) !== path.normalize(dbDir()) || !fs.existsSync(f)) throw new AppError('Ese archivo ya no está.'); const e = await shell.openPath(path.normalize(f)); if (e) shell.showItemInFolder(path.normalize(f)); },
   dbTableSql: (a, t, part) => dbRun(async (x) => {
     const [c, name] = dbAt(a), m = await TB.meta(c, name, String(t)), what = { make: '-estructura', data: '-datos' }[part] || '';
     fs.mkdirSync(dbDir(), { recursive: true }); x.onStep(`Descargando ${m.table}`);
@@ -735,6 +770,8 @@ const api = {
     return { name: 'Producción', production: true, domain: '', host: cfg.host, port: cfg.port, path: '', branch: 'main', steps: D.defaultSteps(i) };
   },
   saveEnvs(rel, list) { proj(rel).envs = list.map(cleanEnv); save(); return envs(rel); },
+  checkEnv(rel, id) { const e = envs(rel).find((x) => x.id === id); if (!e) throw new AppError('Ese destino ya no existe.'); return RV.check(e); },
+  async repoKeys(rel) { const u = await G.webUrl(dir(rel)); if (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(u)) return shell.openExternal(u + '/settings/keys/new'); },
   testEnv: (e) => S.test(cleanEnv(e, 0)),
 
   async keySetup(e) {
@@ -848,6 +885,8 @@ const api = {
     p.on('error', () => spawn('cmd.exe', ['/c', 'start', 'powershell.exe'], { cwd, stdio: 'ignore', windowsHide: true }).on('error', console.error));
   },
   async web(rel) { const u = await G.webUrl(dir(rel)); if (!u) throw new AppError('Este proyecto no está conectado a GitHub.'); return shell.openExternal(u); },
+  // Abre el proyecto en una ventana de Muelle con sus propios datos y las herramientas de Chromium.
+  tryOut: (rel, url, name) => { dir(rel); const b = bar(); PW.show({ rel, name: String(name || path.posix.basename(rel)).slice(0, 80), url: String(url), bar: { color: b.color, symbolColor: b.symbolColor }, icon: path.join(__dirname, 'ui', 'icon.png'), look: cfg.look }); },
   local: (url) => { if (/^http:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+(\/[\w./-]*)?$/.test(url)) return shell.openExternal(url); },
   site: (domain) => { if (/^[\w.-]+$/.test(domain)) return shell.openExternal('https://' + domain); },
 };
@@ -879,10 +918,11 @@ app.whenReady().then(() => {
     backgroundColor: bar().color,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
-  nativeTheme.on('updated', () => { if (process.platform === 'win32' && !win.isDestroyed()) win.setTitleBarOverlay(bar()); });
+  nativeTheme.on('updated', () => { if (process.platform === 'win32' && !win.isDestroyed()) { win.setTitleBarOverlay(bar()); const b = bar(); PW.paint({ color: b.color, symbolColor: b.symbolColor }); } });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('focus', () => send('focus'));
+  win.on('closed', PW.closeAll);
   win.on('close', (e) => {
     if (updating) return;
     const plans = (cfg.schedule || []).length;
