@@ -18,7 +18,7 @@ function drawProject(p) {
       h('div.group', ibtn('code', 'Abrir en VS Code', () => call('code', cur).catch(showError)), ibtn('term', 'Abrir terminal', () => call('terminal', cur).catch(showError)), ibtn('folder', 'Abrir carpeta', () => call('folder', cur)), d.web ? ibtn('github', 'Abrir en GitHub', () => call('web', cur).catch(showError)) : null)),
     h('div.tabs', { role: 'tablist' }, tabs.map(([k, t, n]) => h('button', { role: 'tab', id: 'tab-' + k, 'aria-selected': String(p.tab === k), onclick: () => setTab(k) }, t, n ? h('span.n', String(n)) : null))),
     s.merging ? h('div.note.bad', h('span.grow', s.conflict ? 'Hay conflictos por resolver. Ábrelos en VS Code, guarda y haz commit de todo.' : 'Hay una combinación a medias. Haz commit de todo para terminarla.'), h('button.link', { disabled: busy, onclick: () => act('Cancelando', (_, rel) => call('abortMerge', rel), 'Combinación cancelada.') }, 'Cancelar combinación')) : null,
-    p.tab === 'diff' || d.apart.some((a) => a.branch === s.branch) ? apartNotes(p, busy) : null, p.tab === 'actions' ? flowNotes(p, busy) : null,
+    dbNote(p), p.tab === 'diff' || d.apart.some((a) => a.branch === s.branch) ? apartNotes(p, busy) : null, p.tab === 'actions' ? flowNotes(p, busy) : null,
     pane(p, busy, it));
 }
 // Los archivos sin commit no son de ninguna rama: al cambiar, se pregunta si van contigo o se quedan.
@@ -181,7 +181,8 @@ function shipPane(p, busy, it) {
       h('div',
         h('section.block', h('div.row', ready ? h('button.btn.go', { onclick: deploy, disabled: busy || run.active }, `Desplegar en ${e.name}`) : h('button.btn.go', { onclick: () => editEnv(e) }, 'Completar servidor'),
           run.active ? null : h('button.btn', { disabled: busy, onclick: () => planBox().catch(showError) }, ic('clock'), 'Programar'),
-          run.active ? h('button.btn', { onclick: () => call('cancel', cur) }, ic('stop'), 'Cancelar') : h('button.btn', { disabled: busy, onclick: () => editEnv(e) }, 'Editar'), e.domain ? h('button.btn', { onclick: () => call('site', e.domain) }, ic('web'), 'Ver sitio') : null),
+          run.active ? h('button.btn', { onclick: () => call('cancel', cur) }, ic('stop'), 'Cancelar') : h('button.btn', { disabled: busy, onclick: () => editEnv(e) }, 'Editar'), ready && !run.active ? h('button.btn', { id: 'check', disabled: busy || ((p.checks || {})[e.id] || {}).busy, title: 'Comprueba que el servidor tenga todo lo que necesita, sin cambiar nada', onclick: () => checkEnv(e) }, ic('shield'), 'Revisar') : null, e.domain ? h('button.btn', { onclick: () => call('site', e.domain) }, ic('web'), 'Ver sitio') : null),
+          ready && !run.active ? checkBlock(p, e, busy) : null,
           ready ? entregaBlock(p, e, busy || run.active) : null,
           run.result ? h('div.row', h('p.result.' + (run.result.ok ? 'ok' : 'bad'), { role: 'status' }, run.result.text), run.result.kind === 'key' ? h('button.link', { onclick: () => keySetup(e) }, 'Entrar sin contraseña') : null) : null,
           run.result && !run.result.ok && !run.active ? [h('div.row', problemBtns(cur, 's' + e.id, { kind: 'ship', env: e.id, text: run.result.text, log: p.log }, true)), helpBlock(p, 's' + e.id)] : null,
