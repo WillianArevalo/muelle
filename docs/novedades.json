@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.11.0", "fecha": "2026-12-26", "por": "Will",
+    "titulo": "Edición de datos de página desde Muelle",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Ahora puedes ver y editar los datos de tu página con la interfaz de Muelle."}
+    ]
+  },
+  {
     "version": "1.10.0", "fecha": "2026-12-26", "por": "Will",
     "titulo": "Pull requests, revisión del servidor y pruebas",
     "cambios": [
