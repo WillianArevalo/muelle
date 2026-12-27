@@ -46,10 +46,12 @@ function pmaBox(rel) {
   dialog(rel ? `phpMyAdmin de ${nameOf(rel)}` : 'phpMyAdmin de esta PC', [h('p.hint', rel ? 'El enlace para entrar a la base del servidor. Solo se guarda en tu configuración de Muelle.' : 'Déjalo vacío para que Muelle lo busque.'), field('Dirección', i), out], [h('div.grow'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cancelar'), h('button.btn.pri', { type: 'button', onclick: go }, 'Guardar')], true);
 }
 
+// Los textos libres pueden traer datos que ninguna regla reconoce: mejor decirlo.
+const hidText = (x) => { const l = Object.entries(x.count).map(([k, n]) => `${n.toLocaleString('es')} ${n === 1 ? k.replace(/(?<=or)es$|s$/, '') : k}`); return l.length ? ` Se ocultaron ${l.join(', ')}. Revisa las notas y textos libres, que no se tocan.` : ' No encontré columnas con datos personales.'; };
 // ---------- crear e importar ----------
 async function dbBox({ name = '', file = null, port } = {}) {
   if (!DBS.home || DBS.home.fail) await loadDbs();
-  const home = DBS.home || {}, o = { charset: 'utf8mb4', collation: 'utf8mb4_unicode_ci' }; let own = !!name, sure = false;
+  const home = DBS.home || {}, o = { hide: false, charset: 'utf8mb4', collation: 'utf8mb4_unicode_ci' }; let own = !!name, sure = false;
   const out = h('p.err', { role: 'alert' }), txt = (x) => h('input', { type: 'text', spellcheck: false, ...x });
   const nm = txt({ value: name, placeholder: 'mi_proyecto', 'aria-label': 'Nombre de la base', oninput: () => { own = true; reset(); } }), user = txt({ placeholder: 'Opcional', 'aria-label': 'Usuario nuevo', autocomplete: 'off' }), pw = h('input', { type: 'password', 'aria-label': 'Contraseña del usuario nuevo', autocomplete: 'new-password' });
   const cp = txt({ value: port || home.port || 3306, inputMode: 'numeric', 'aria-label': 'Puerto' }), cu = txt({ value: home.user || 'root', 'aria-label': 'Usuario de MySQL' }), cw = h('input', { type: 'password', placeholder: home.hasPass ? 'Guardada' : 'Sin contraseña', 'aria-label': 'Contraseña de MySQL', autocomplete: 'off' });
@@ -57,7 +59,7 @@ async function dbBox({ name = '', file = null, port } = {}) {
   const reset = () => { sure = false; out.textContent = ''; run.textContent = file ? 'Crear e importar' : 'Crear vacía'; };
   const pick = async () => { try { const f = await call('dbPick'); if (f) setFile(f); } catch (e) { out.textContent = e.message; } };
   const setFile = (f) => { file = f; if (f && !own) nm.value = dbNameOf(f.file); drawFile(); reset(); };
-  const drawFile = () => fbox.replaceChildren(h('span', 'Archivo SQL'), h('div.row', h('button.btn.grow.filebtn', { type: 'button', id: 'dbfile', onclick: pick }, ic('folder'), h('span.cut', file ? file.file : 'Elegir archivo .sql, .gz o .zip')), file ? h('small.hint', bytes(file.size)) : null, file ? h('button.icon', { type: 'button', title: 'Quitar archivo', 'aria-label': 'Quitar archivo', onclick: () => setFile(null) }, ic('x')) : null));
+  const drawFile = () => { hide.hidden = !file; fbox.replaceChildren(h('span', 'Archivo SQL'), h('div.row', h('button.btn.grow.filebtn', { type: 'button', id: 'dbfile', onclick: pick }, ic('folder'), h('span.cut', file ? file.file : 'Elegir archivo .sql, .gz o .zip')), file ? h('small.hint', bytes(file.size)) : null, file ? h('button.icon', { type: 'button', title: 'Quitar archivo', 'aria-label': 'Quitar archivo', onclick: () => setFile(null) }, ic('x')) : null)); };
   const cols = (home.collations || []).filter((c) => c.name.startsWith(c.set)), opts = cols.length ? cols.map((c) => [c.name, c.name, c.name === 'utf8mb4_unicode_ci' ? 'El recomendado para Laravel' : '']) : [['utf8mb4_unicode_ci', 'utf8mb4_unicode_ci', 'El recomendado para Laravel']];
   const go = async () => {
     out.textContent = ''; run.disabled = true; let r;
@@ -68,7 +70,7 @@ async function dbBox({ name = '', file = null, port } = {}) {
     run.disabled = false; if (!r) return;
     if (r.exists) { sure = true; out.textContent = `${nm.value} ya existe y tiene ${tables(r.tables)}. Si la reemplazas, se borra lo que tiene${r.tables ? '; antes guardo una copia en Descargas' : ''}.`; run.textContent = 'Reemplazar'; return; }
     if (document.contains(run)) closeDlg();
-    toast(`${r.name} está lista: ${tables(r.tables)}${r.copy ? '. La anterior quedó guardada en Descargas' : ''}.`, DBS.pma && DBS.pma.ok ? { label: 'Abrir', action: () => pmaOpen(r.name) } : r.copy ? { label: 'Ver copia', action: () => call('dbShow', r.copy).catch(showError) } : {});
+    toast(`${r.name} está lista: ${tables(r.tables)}${r.copy ? '. La anterior quedó guardada en Descargas' : ''}.${r.hidden ? hidText(r.hidden) : ''}`, DBS.pma && DBS.pma.ok ? { label: 'Abrir', action: () => pmaOpen(r.name) } : r.copy ? { label: 'Ver copia', action: () => call('dbShow', r.copy).catch(showError) } : {});
     loadDbs();
   };
   const box = h('details', { open: !!(home.fail && home.fail.kind === 'login') }, h('summary', 'Más opciones'), h('div.dbmore',
@@ -76,8 +78,9 @@ async function dbBox({ name = '', file = null, port } = {}) {
     h('h3.sec', 'Usuario propio para esta base'), h('div.pair.eq', field('Usuario', user), field('Contraseña', pw)),
     h('h3.sec', 'Cómo entrar a tu MySQL'), h('div.dbconn', field('Usuario', cu), field('Contraseña', cw), field('Puerto', cp)), h('p.hint', 'Es el MySQL de esta PC. La contraseña se guarda cifrada.')));
   nm.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!run.disabled) go(); } });
+  const hide = check('Ocultar datos personales', false, (v) => { o.hide = v; }, 'Cambia correos, teléfonos, nombres, documentos y direcciones por otros inventados. Todas las contraseñas quedan como "password".'); hide.id = 'dbhide';
   drawFile(); reset();
-  dialog('Crear base de datos', [home.fail ? h('p.tip', home.fail.message) : null, field('Nombre', nm), fbox, box, dbNow(), out], [h('div.grow'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cerrar'), run]);
+  dialog('Crear base de datos', [home.fail ? h('p.tip', home.fail.message) : null, field('Nombre', nm), fbox, hide, box, dbNow(), out], [h('div.grow'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cerrar'), run]);
 }
 
 // ---------- página ----------

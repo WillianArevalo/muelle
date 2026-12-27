@@ -12,6 +12,8 @@ const L = require('./lib/local');
 const C = require('./lib/celulares');
 const DB = require('./lib/db');
 const TB = require('./lib/tables');
+const CB = require('./lib/cambios');
+const CS = require('./lib/consultas');
 const VA = require('./lib/version-app');
 const R = require('./lib/repair');
 const W = require('./lib/workflow');
@@ -123,6 +125,7 @@ function planned(rel, b) { if ((cfg.schedule || []).some((x) => x.rel === rel &&
 // ---------- acciones que puede pedir la ventana ----------
 // ---------- bases de datos ----------
 const conn = () => { const d = cfg.db || {}; let pass = ''; if (d.key) try { pass = safeStorage.decryptString(Buffer.from(d.key, 'base64')); } catch {} return { host: '127.0.0.1', port: d.port || 3306, user: d.user || 'root', pass }; };
+const undoDir = () => path.join(app.getPath('userData'), 'deshacer');
 const dbDir = () => path.join(process.env.MUELLE_DATA ? app.getPath('userData') : app.getPath('downloads'), 'Bases de datos');
 // Base abierta en el gestor: la del .env de un proyecto o una de la conexión de Ajustes.
 function dbAt(a) { const name = TB.own(a && a.name); if (!a.rel) return [conn(), name]; const e = DB.envOf(dir(a.rel)); if (!e || !e.local) throw new AppError('El .env de este proyecto ya no usa una base de esta PC.'); return [e, name]; }
@@ -667,9 +670,26 @@ const api = {
   dbRows: (a, t, o) => TB.rows(...dbAt(a), String(t), o || {}),
   dbRow: (a, t, key) => TB.row(...dbAt(a), String(t), key),
   dbChoices: (a, t, c, q) => TB.choices(...dbAt(a), String(t), String(c), q),
-  dbSave: (a, t, o) => TB.save(...dbAt(a), String(t), o || {}),
+  dbSave: (a, t, o) => CB.save(undoDir(), ...dbAt(a), String(t), o || {}),
   dbImpact: (a, t, keys) => TB.impact(...dbAt(a), String(t), keys),
-  dbRemove: (a, t, keys) => TB.remove(...dbAt(a), String(t), keys),
+  dbRemove: (a, t, keys, force) => CB.remove(undoDir(), ...dbAt(a), String(t), keys, { force: !!force }),
+  dbChanges: (a) => CB.list(undoDir(), ...dbAt(a)),
+  dbUndo: (a, id) => CB.undo(undoDir(), ...dbAt(a), String(id)),
+  dbQuery: (a, sql) => CS.query(...dbAt(a), sql),
+  dbQueries: (a) => { const [, n] = dbAt(a); return (cfg.queries || []).filter((q) => q.db === n); },
+  dbQuerySave(a, { id, name, sql }) {
+    const [, n] = dbAt(a), l = (cfg.queries ||= []); name = String(name || '').trim().slice(0, 80); sql = CS.clean(sql); if (!name) throw new AppError('Escribe un nombre para la consulta.');
+    const had = l.find((q) => q.id === id && q.db === n); if (had) Object.assign(had, { name, sql }); else l.push({ id: id = Date.now().toString(36), db: n, name, sql }); save(); return id;
+  },
+  dbQueryRemove(a, id) { const [, n] = dbAt(a); cfg.queries = (cfg.queries || []).filter((q) => !(q.id === id && q.db === n)); save(); },
+  // Excel de una tabla con sus filtros, o del resultado de una consulta.
+  dbExcel: (a, o) => dbRun(async (x) => {
+    const [c, name] = dbAt(a), t = o.table && String(o.table); x.onStep('Preparando el Excel');
+    const d = t ? await CS.table(c, name, t, o) : await CS.query(c, name, o.sql, CS.MOST); if (d.more) throw new AppError(`El resultado pasa de ${CS.MOST.toLocaleString('es')} filas. Agrega un filtro.`); if (!d.cols.length) throw new AppError('No hay datos para exportar.');
+    fs.mkdirSync(dbDir(), { recursive: true }); const f = path.join(dbDir(), `${`${name}-${t || o.name || 'consulta'}`.replace(/[^\w.-]+/g, '-').toLowerCase()}-${DB.stamp()}.xlsx`); fs.writeFileSync(f, CS.xlsx(d, t || o.name || 'Consulta'));
+    return { full: f, file: path.basename(f), size: fs.statSync(f).size, rows: d.rows.length };
+  }),
+  async dbExcelOpen(f) { if (!/\.xlsx$/i.test(String(f)) || path.dirname(path.normalize(f)) !== path.normalize(dbDir()) || !fs.existsSync(f)) throw new AppError('Ese archivo ya no está.'); const e = await shell.openPath(path.normalize(f)); if (e) shell.showItemInFolder(path.normalize(f)); },
   dbTableSql: (a, t, part) => dbRun(async (x) => {
     const [c, name] = dbAt(a), m = await TB.meta(c, name, String(t)), what = { make: '-estructura', data: '-datos' }[part] || '';
     fs.mkdirSync(dbDir(), { recursive: true }); x.onStep(`Descargando ${m.table}`);
