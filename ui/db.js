@@ -2,7 +2,7 @@
 // Bases de datos: archivos SQL del proyecto, descargarlas y crearlas en esta PC.
 const DBS = { home: null, pma: null, now: null };
 const dbBtn = () => h('button.side-btn', { 'aria-current': String(!cur && view === 'db'), onclick: dbPage }, ic('db'), 'Bases de datos');
-function dbPage() { cur = null; view = 'db'; drawList(); draw(); loadDbs(); }
+function dbPage() { TB.at = null; TB.seq++; cur = null; view = 'db'; drawList(); draw(); loadDbs(); }
 const onDb = () => !cur && view === 'db';
 async function loadDbs() {
   DBS.busy = true; if (onDb()) draw();
@@ -82,11 +82,12 @@ async function dbBox({ name = '', file = null, port } = {}) {
 
 // ---------- página ----------
 function drawDbs() {
+  if (TB.at) return tbView();
   const d = DBS.home, l = (d && d.list) || [], q = (DBS.q || '').toLowerCase(), shown = l.filter((x) => x.name.toLowerCase().includes(q)), pma = DBS.pma, busy = !!DBS.now;
   return h('div.page.dbs', { 'data-keep': 'db' }, h('header', h('div.grow', h('h1', 'Bases de datos'), h('p.hint', !d ? 'Conectando con tu MySQL…' : d.fail ? d.fail.message : `${d.maria ? 'MariaDB' : 'MySQL'} ${d.version} en esta PC, puerto ${d.port}`)), h('button.btn', { disabled: DBS.busy, onclick: loadDbs }, ic('sync'), 'Actualizar'), h('button.btn.pri', { disabled: busy, onclick: () => dbBox().catch(showError) }, ic('dbadd'), 'Crear base de datos')),
     $('#dlg').open ? null : dbNow(),
     h('div.split', h('div', h('section.block', h('div.sec-h', h('h2.grow', 'En esta PC'), l.length > 8 ? h('input', { type: 'text', id: 'dbq', value: DBS.q || '', placeholder: 'Buscar', 'aria-label': 'Buscar base de datos', oninput: (e) => { DBS.q = e.target.value; draw(); } }) : null),
-      shown.length ? h('div.rows', shown.map((x) => h('div.phone', ic('db'), h('span.grow', h('b.cut', x.name), h('small', x.tables ? `${tables(x.tables)}, ${bytes(x.size)}` : 'Vacía')),
+      shown.length ? h('div.rows', shown.map((x) => h('div.phone', ic('db'), h('button.grow.sqlname', { title: 'Ver y editar sus datos', onclick: () => tbOpen(x.name) }, h('b.cut', x.name), h('small', x.tables ? `${tables(x.tables)}, ${bytes(x.size)}` : 'Vacía')),
         pma && pma.ok ? h('button.icon', { title: 'Abrir en phpMyAdmin', 'aria-label': `Abrir ${x.name} en phpMyAdmin`, onclick: () => pmaOpen(x.name) }, ic('web')) : null,
         h('button.icon', { title: 'Descargar SQL', 'aria-label': `Descargar ${x.name}`, disabled: busy || !x.tables, onclick: () => dbDown({ name: x.name }) }, ic('download'))))) : h('p.none', d && d.fail ? 'Cuando MySQL esté encendido, aquí verás tus bases.' : l.length ? 'Ninguna coincide.' : d ? 'Todavía no hay ninguna.' : 'Buscando…'))),
       h('div', h('section.block', h('div.sec-h', h('h2.grow', 'phpMyAdmin'), h('button.link', { onclick: () => pmaBox() }, 'Cambiar dirección')), !pma ? h('p.hint', 'Buscando…') : pma.ok ? h('div', h('button.btn', { onclick: () => pmaOpen() }, ic('web'), 'Abrir phpMyAdmin')) : h('p.tip', pma.why)),
@@ -118,7 +119,7 @@ function dbPane(p) {
     h('div', h('section.block', h('h2', e && !e.local ? 'La que usa esta PC' : 'En esta PC'), !e ? h('p.none', 'El .env de esta PC no usa MySQL.') : [
       h('div.phone', ic('db'), h('span.grow', h('b.cut', e.name), h('small.cut', !e.local ? e.host : there ? (there.tables ? `${tables(there.tables)}, ${bytes(there.size)}` : 'Vacía') : up && +e.port === +DBS.home.port ? 'Todavía no existe' : `Puerto ${e.port}`))),
       !e.local ? h('p.tip', 'El .env de esta PC apunta a un servidor: lo que hagas en local cambia esos datos.') : null,
-      h('div.row.wrap', e.local && there && DBS.pma && DBS.pma.ok ? h('button.btn', { onclick: () => pmaOpen(there.name) }, ic('web'), 'phpMyAdmin') : null, there || !e.local ? h('button.btn', { disabled: busy, onclick: () => dbDown({ rel }) }, ic('download'), 'Descargar SQL') : null,
+      h('div.row.wrap', e.local && there && there.tables ? h('button.btn.pri', { onclick: () => tbOpen(there.name, rel) }, ic('table'), 'Ver datos') : null, e.local && there && DBS.pma && DBS.pma.ok ? h('button.btn', { onclick: () => pmaOpen(there.name) }, ic('web'), 'phpMyAdmin') : null, there || !e.local ? h('button.btn', { disabled: busy, onclick: () => dbDown({ rel }) }, ic('download'), 'Descargar SQL') : null,
         e.local && !there && up ? h('button.btn.pri', { disabled: busy, onclick: () => dbBox({ name: e.name, port }).catch(showError) }, ic('dbadd'), 'Crearla') : null)]),
       h('div.dbmore', h('button.link', { onclick: dbPage }, 'Ver todas las bases de esta PC')))));
 }
