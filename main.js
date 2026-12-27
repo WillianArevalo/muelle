@@ -18,6 +18,7 @@ const W = require('./lib/workflow');
 const V = require('./lib/review');
 const E = require('./lib/entrega');
 const SV = require('./lib/server');
+const RV = require('./lib/revisar');
 const OC = require('./lib/opencode');
 const HB = require('./lib/github');
 const U = require('./lib/update');
@@ -735,6 +736,8 @@ const api = {
     return { name: 'Producción', production: true, domain: '', host: cfg.host, port: cfg.port, path: '', branch: 'main', steps: D.defaultSteps(i) };
   },
   saveEnvs(rel, list) { proj(rel).envs = list.map(cleanEnv); save(); return envs(rel); },
+  checkEnv(rel, id) { const e = envs(rel).find((x) => x.id === id); if (!e) throw new AppError('Ese destino ya no existe.'); return RV.check(e); },
+  async repoKeys(rel) { const u = await G.webUrl(dir(rel)); if (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(u)) return shell.openExternal(u + '/settings/keys/new'); },
   testEnv: (e) => S.test(cleanEnv(e, 0)),
 
   async keySetup(e) {
