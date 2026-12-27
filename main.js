@@ -7,6 +7,7 @@ const G = require('./lib/git');
 const D = require('./lib/detect');
 const S = require('./lib/ssh');
 const AI = require('./lib/ai');
+const PW = require('./lib/prueba');
 const GH = require('./lib/actions');
 const L = require('./lib/local');
 const C = require('./lib/celulares');
@@ -848,6 +849,8 @@ const api = {
     p.on('error', () => spawn('cmd.exe', ['/c', 'start', 'powershell.exe'], { cwd, stdio: 'ignore', windowsHide: true }).on('error', console.error));
   },
   async web(rel) { const u = await G.webUrl(dir(rel)); if (!u) throw new AppError('Este proyecto no está conectado a GitHub.'); return shell.openExternal(u); },
+  // Abre el proyecto en una ventana de Muelle con sus propios datos y las herramientas de Chromium.
+  tryOut: (rel, url, name) => { dir(rel); const b = bar(); PW.show({ rel, name: String(name || path.posix.basename(rel)).slice(0, 80), url: String(url), bar: { color: b.color, symbolColor: b.symbolColor }, icon: path.join(__dirname, 'ui', 'icon.png'), look: cfg.look }); },
   local: (url) => { if (/^http:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+(\/[\w./-]*)?$/.test(url)) return shell.openExternal(url); },
   site: (domain) => { if (/^[\w.-]+$/.test(domain)) return shell.openExternal('https://' + domain); },
 };
@@ -879,10 +882,11 @@ app.whenReady().then(() => {
     backgroundColor: bar().color,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
-  nativeTheme.on('updated', () => { if (process.platform === 'win32' && !win.isDestroyed()) win.setTitleBarOverlay(bar()); });
+  nativeTheme.on('updated', () => { if (process.platform === 'win32' && !win.isDestroyed()) { win.setTitleBarOverlay(bar()); const b = bar(); PW.paint({ color: b.color, symbolColor: b.symbolColor }); } });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('focus', () => send('focus'));
+  win.on('closed', PW.closeAll);
   win.on('close', (e) => {
     if (updating) return;
     const plans = (cfg.schedule || []).length;
