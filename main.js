@@ -11,6 +11,7 @@ const GH = require('./lib/actions');
 const L = require('./lib/local');
 const C = require('./lib/celulares');
 const DB = require('./lib/db');
+const TB = require('./lib/tables');
 const VA = require('./lib/version-app');
 const R = require('./lib/repair');
 const W = require('./lib/workflow');
@@ -123,6 +124,8 @@ function planned(rel, b) { if ((cfg.schedule || []).some((x) => x.rel === rel &&
 // ---------- bases de datos ----------
 const conn = () => { const d = cfg.db || {}; let pass = ''; if (d.key) try { pass = safeStorage.decryptString(Buffer.from(d.key, 'base64')); } catch {} return { host: '127.0.0.1', port: d.port || 3306, user: d.user || 'root', pass }; };
 const dbDir = () => path.join(process.env.MUELLE_DATA ? app.getPath('userData') : app.getPath('downloads'), 'Bases de datos');
+// Base abierta en el gestor: la del .env de un proyecto o una de la conexión de Ajustes.
+function dbAt(a) { const name = TB.own(a && a.name); if (!a.rel) return [conn(), name]; const e = DB.envOf(dir(a.rel)); if (!e || !e.local) throw new AppError('El .env de este proyecto ya no usa una base de esta PC.'); return [e, name]; }
 function dbOf(rel) { const d = dir(rel), e = DB.envOf(d); return e || envs(rel).length || DB.files(d, 6000).length ? { env: e && { name: e.name, host: e.host, port: e.port, user: e.user, local: e.local } } : null; }
 let dbJob = null;
 // Una operación a la vez; lo que va pasando llega por el canal "db".
@@ -658,6 +661,19 @@ const api = {
       const n = e ? e.name : DB.checkName(name); x.onStep(`Descargando ${n}`); r = await DB.dump(e || conn(), n, to(clean(n)), x);
     }
     if (rel) { const f = ((cfg.db ||= {}).files ||= {}); f[rel] = [r.file, ...(f[rel] || [])].filter((y) => fs.existsSync(y)).slice(0, 20); save(); }
+    return { full: r.file, file: path.basename(r.file), size: r.size };
+  }),
+  dbTables: (a) => TB.tables(...dbAt(a)),
+  dbRows: (a, t, o) => TB.rows(...dbAt(a), String(t), o || {}),
+  dbRow: (a, t, key) => TB.row(...dbAt(a), String(t), key),
+  dbChoices: (a, t, c, q) => TB.choices(...dbAt(a), String(t), String(c), q),
+  dbSave: (a, t, o) => TB.save(...dbAt(a), String(t), o || {}),
+  dbImpact: (a, t, keys) => TB.impact(...dbAt(a), String(t), keys),
+  dbRemove: (a, t, keys) => TB.remove(...dbAt(a), String(t), keys),
+  dbTableSql: (a, t, part) => dbRun(async (x) => {
+    const [c, name] = dbAt(a), m = await TB.meta(c, name, String(t)), what = { make: '-estructura', data: '-datos' }[part] || '';
+    fs.mkdirSync(dbDir(), { recursive: true }); x.onStep(`Descargando ${m.table}`);
+    const f = path.join(dbDir(), `${`${name}-${m.table}`.replace(/[^\w.-]+/g, '-').toLowerCase()}${what}-${DB.stamp()}.sql`), r = await DB.dump(c, name, f, { ...x, only: { table: m.table, part } });
     return { full: r.file, file: path.basename(r.file), size: r.size };
   }),
   dbShow: (f) => shell.showItemInFolder(sqlFile(f)),

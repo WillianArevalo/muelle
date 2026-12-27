@@ -1,7 +1,7 @@
 {
   "name": "muelle",
   "productName": "Muelle",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Commits, push y despliegues de tus proyectos con un botón",
   "author": "Will",
   "main": "main.js",
