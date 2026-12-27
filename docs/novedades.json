@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.9.0", "fecha": "2026-12-26", "por": "Will",
+    "titulo": "Ver y editar tus datos",
+    "cambios": [
+      {"tipo": "nuevo", "texto": "Abre una base de datos de tu PC y mira sus tablas, con buscador, filtros y orden por columna."},
+      {"tipo": "nuevo", "texto": "Agrega y edita filas con formularios: calendario para fechas, listas para opciones y un buscador para elegir relaciones por su nombre."},
+      {"tipo": "nuevo", "texto": "Antes de guardar ves el valor anterior y el nuevo. Si otro programa cambió la fila mientras tanto, Muelle no la pisa."},
+      {"tipo": "nuevo", "texto": "Borra una o varias filas. Antes te avisa qué datos de otras tablas se van con ellas."},
+      {"tipo": "nuevo", "texto": "Descarga el SQL de una sola tabla: completo, solo su estructura o solo sus datos."},
+      {"tipo": "mejora", "texto": "La pestaña Base de datos de cada proyecto tiene el botón Ver datos."}
+    ]
+  },
+  {
     "version": "1.8.0", "fecha": "2026-12-25", "por": "Will",
     "titulo": "Bases de datos y Flutter en Windows",
     "cambios": [
